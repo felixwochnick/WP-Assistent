@@ -1,0 +1,180 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+/* Served with the site, from npm packages. The Latin files contain all German letters and quotation marks. */
+@font-face {
+  font-family: 'Sofia Sans';
+  src: url('@fontsource-variable/sofia-sans/files/sofia-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sofia Sans Condensed';
+  src: url('@fontsource-variable/sofia-sans-condensed/files/sofia-sans-condensed-latin-wght-normal.woff2') format('woff2');
+  font-weight: 1 1000;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Sometype Mono';
+  src: url('@fontsource-variable/sometype-mono/files/sometype-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+/* The greys of a key cabinet (RAL 7035 light grey, RAL 7016 anthracite) and the signal yellow of a key tag. */
+@theme static {
+  --font-sans: 'Sofia Sans', 'Bahnschrift', 'DIN Alternate', sans-serif;
+  --font-display: 'Sofia Sans Condensed', 'Bahnschrift', 'DIN Condensed', sans-serif;
+  --font-mono: 'Sometype Mono', ui-monospace, monospace;
+
+  --color-steel-50: #f5f7f6;
+  --color-steel-100: #e9eceb;
+  --color-steel-200: #d3d9d6;
+  --color-steel-300: #b9c1bd;
+  --color-steel-400: #96a09c;
+  --color-steel-500: #6b7674;
+  --color-steel-600: #4f5a5b;
+  --color-steel-700: #3f494c;
+  --color-steel-800: #31383c;
+  --color-steel-900: #23292c;
+  --color-steel-950: #181c1e;
+
+  --color-signal-50: #fff8e1;
+  --color-signal-100: #ffedb3;
+  --color-signal-200: #ffe080;
+  --color-signal-300: #ffd24d;
+  --color-signal-400: #ffc21a;
+  --color-signal-500: #f0ae00;
+  --color-signal-600: #c78a00;
+  --color-signal-700: #966600;
+  --color-signal-800: #6b4900;
+  --color-signal-900: #453000;
+  --color-signal-950: #291c00;
+
+  /* Key tags: a test site, a live site that is only read, a live site that may be changed */
+  --color-tag-test: #2c9a63;
+  --color-tag-read: #d2402f;
+  --color-tag-write: #ffc21a;
+}
+
+:root {
+  --ui-primary: var(--color-steel-900); /* yellow writing would be unreadable on the light grey */
+  --ui-bg: var(--color-steel-100);
+  --ui-bg-elevated: var(--color-steel-200);
+  --ui-border: var(--color-steel-300);
+  --ui-text-highlighted: #1b2022;
+  --ui-text: #2b3235;
+  --ui-text-muted: #4b5557;
+  --ui-radius: 0.25rem;
+  --ui-container: 78rem;
+  --paper: #fff;
+  --cabinet: var(--color-steel-200);
+  --log: var(--color-steel-900);
+}
+
+.dark {
+  --ui-primary: var(--color-signal-400);
+  --ui-bg: var(--color-steel-900);
+  --ui-bg-elevated: var(--color-steel-800);
+  --ui-border: #4a5558;
+  --ui-text-highlighted: #f5f7f6;
+  --ui-text: #dbe0de;
+  --ui-text-muted: #b1bbb7;
+  --paper: var(--color-steel-800);
+  --cabinet: #3a4347;
+  --log: var(--color-steel-950);
+}
+
+@layer base {
+  html {
+    scroll-padding-top: calc(var(--ui-header-height) + 1rem);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  body {
+    font-size: 1.125rem;
+    line-height: 1.55;
+  }
+
+  h1,
+  h2,
+  h3 {
+    color: var(--ui-text-highlighted);
+    text-wrap: balance;
+  }
+
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    letter-spacing: -0.005em;
+  }
+
+  code,
+  pre {
+    font-variant-ligatures: none;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--ui-primary);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .link {
+    color: var(--ui-text-highlighted);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.2em;
+  }
+
+  .link:hover {
+    background: var(--color-signal-400);
+    color: #1b2022;
+  }
+
+  .nav-link {
+    color: var(--ui-text-highlighted);
+    text-underline-offset: 0.35em;
+  }
+
+  .nav-link:hover {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+  }
+
+  /* The number of a step on a key tag */
+  .number-tag {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.125rem;
+    margin-top: 0.625rem;
+    flex: none;
+    border-radius: 0.5rem;
+    background: var(--color-signal-400);
+    color: #1b2022;
+    font: 800 1.375rem/1 var(--font-display);
+  }
+
+  .number-tag::before {
+    content: '';
+    position: absolute;
+    bottom: calc(100% - 0.5rem);
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    background: radial-gradient(circle at 50% 45%, transparent 0.21875rem, var(--color-signal-400) 0.25rem);
+    clip-path: inset(0 0 0.5rem);
+  }
+}

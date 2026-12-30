@@ -9,6 +9,8 @@
   "scripts": {
     "build:server": "pnpm --filter @wp-assistant/server build",
     "build:companion": "node scripts/build-companion.mjs",
+    "build:website": "pnpm --filter @wp-assistant/website build",
+    "dev:website": "pnpm --filter @wp-assistant/website dev",
     "test": "pnpm --filter @wp-assistant/server test",
     "test:e2e": "node dev/wordpress/e2e.mjs",
     "wordpress:up": "node dev/wordpress/instance.mjs up",
