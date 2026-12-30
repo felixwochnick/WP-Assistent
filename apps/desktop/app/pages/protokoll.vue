@@ -34,6 +34,10 @@ const ACTIONS: Record<string, { icon: string, text: string }> = {
   upload_media: { icon: 'i-lucide-image-up', text: 'Hochgeladen' },
   restore: { icon: 'i-lucide-history', text: 'Zurückgespielt' }
 }
+const kindOf = (e: JournalEntry) => {
+  if (e.ok) return ACTIONS[e.action] ?? { icon: 'i-lucide-circle', text: e.action }
+  return e.refused ? { icon: 'i-lucide-ban', text: 'Abgelehnt' } : { icon: 'i-lucide-circle-alert', text: 'Fehlgeschlagen' }
+}
 const command = (e: JournalEntry) => [...(e.action.startsWith('wp_') ? ['wp'] : []), ...e.args.map(a => (/[\s"']/.test(a) ? JSON.stringify(a) : a))].join(' ')
 </script>
 
@@ -62,8 +66,8 @@ const command = (e: JournalEntry) => [...(e.action.startsWith('wp_') ? ['wp'] : 
           <time :datetime="e.time" class="tabular-nums text-muted">{{ formatTime(e.time) }}</time>
           <div>
             <p class="flex flex-wrap items-center gap-x-1.5">
-              <UIcon :name="e.ok ? ACTIONS[e.action]?.icon ?? 'i-lucide-circle' : 'i-lucide-ban'" class="size-4 shrink-0" :class="e.ok ? '' : 'text-error'" />
-              <span class="font-semibold text-highlighted">{{ e.ok ? ACTIONS[e.action]?.text ?? e.action : 'Nicht ausgeführt' }}</span>
+              <UIcon :name="kindOf(e).icon" class="size-4 shrink-0" :class="e.ok ? '' : 'text-error'" />
+              <span class="font-semibold text-highlighted">{{ kindOf(e).text }}</span>
               <span>auf {{ name(e.site) }}</span>
             </p>
             <code class="mt-0.5 block text-sm text-muted"><CommandText :text="command(e)" /></code>

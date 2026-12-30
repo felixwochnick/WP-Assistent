@@ -270,7 +270,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       default: {
         if (command === 'log') {
           for (const e of assistant.journal.list(Number(positionals[0]) || 30)) {
-            print(`${time(e.time)}\t${e.site}\t${e.ok ? 'ok' : 'Fehler'}\t${e.action} ${e.args.join(' ')}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${e.error}` : ''}`);
+            print(`${time(e.time)}\t${e.site}\t${e.ok ? 'ok' : e.refused ? 'abgelehnt' : 'Fehler'}\t${e.action} ${e.args.join(' ')}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${e.error}` : ''}`);
           }
           return 0;
         }

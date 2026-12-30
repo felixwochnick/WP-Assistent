@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { Backups, type Backup } from './backup.js';
 import { ConfigStore, type Site } from './config.js';
-import { germanOf, UserError } from './errors.js';
+import { germanOf, RefusedError, UserError } from './errors.js';
 import { Journal } from './journal.js';
 import { waitForLock } from './lock.js';
 import { listMedia, openLocal, openRemote, type Media, type MediaFile } from './media.js';
@@ -202,22 +202,25 @@ export class Assistant {
   private async logged<T extends object>(site: string, action: string, args: readonly string[], run: (note: { backup?: string }) => Promise<T>): Promise<T> {
     const started = Date.now();
     const note: { backup?: string } = {};
-    const add = (ok: boolean, error?: string) =>
-      this.journal.add({ site, action, args: [...args], ok, ms: Date.now() - started, ...(note.backup ? { backup: note.backup } : {}), ...(error ? { error } : {}) });
+    const add = (ok: boolean, error?: string, refused = false) =>
+      this.journal.add({
+        site, action, args: [...args], ok, ms: Date.now() - started,
+        ...(note.backup ? { backup: note.backup } : {}), ...(refused ? { refused } : {}), ...(error ? { error } : {}),
+      });
     try {
       const value = await run(note);
       const failed = 'exitCode' in value && value.exitCode !== 0;
       add(!failed, failed ? (value as unknown as CommandResult).stderr.trim().split('\n').at(-1) || 'exit code ≠ 0' : undefined);
       return value;
     } catch (err) {
-      add(false, germanOf(err)); // the person reads the log
+      add(false, germanOf(err), err instanceof RefusedError); // the person reads the log
       throw err;
     }
   }
 }
 
 function writable(site: Site): Site {
-  if (site.access !== 'write') throw new UserError(`"${site.name}" is read-only. Only the user can allow changes, in WP-Assistent. Do not look for another way.`, 'Diese Seite steht auf „Nur lesen“.');
+  if (site.access !== 'write') throw new RefusedError(`"${site.name}" is read-only. Only the user can allow changes, in WP-Assistent. Do not look for another way.`, 'Diese Seite steht auf „Nur lesen“.');
   return site;
 }
 

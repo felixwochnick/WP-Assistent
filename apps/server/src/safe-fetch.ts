@@ -14,7 +14,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { messageOf, UserError } from './errors.js';
+import { messageOf, RefusedError, UserError } from './errors.js';
 
 const blocked = new net.BlockList();
 for (const [address, prefix] of [
@@ -114,14 +114,14 @@ function parse(address: string, opts: DownloadOptions): URL {
   } catch {
     throw new UserError('The link is not a complete address (https://…).', 'Der Link ist keine vollständige Adresse (https://…).');
   }
-  if (url.protocol !== 'https:') throw new UserError('Only https links are allowed.', 'Nur Links mit https sind erlaubt.');
-  if (url.username || url.password) throw new UserError('Links with a user name or password are not allowed.', 'Links mit Benutzername oder Passwort sind nicht erlaubt.');
+  if (url.protocol !== 'https:') throw new RefusedError('Only https links are allowed.', 'Nur Links mit https sind erlaubt.');
+  if (url.username || url.password) throw new RefusedError('Links with a user name or password are not allowed.', 'Links mit Benutzername oder Passwort sind nicht erlaubt.');
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (net.isIP(host) && (opts.isBlocked ?? isBlockedAddress)(host)) throw internal(host);
   return url;
 }
 
-const internal = (host: string) => new UserError(`${host} is in the own network. Only public addresses are allowed; for files on this computer use "file".`, `${host} liegt im eigenen Netz. Geladen wird nur von öffentlichen Adressen.`);
+const internal = (host: string) => new RefusedError(`${host} is in the own network. Only public addresses are allowed; for files on this computer use "file".`, `${host} liegt im eigenen Netz. Geladen wird nur von öffentlichen Adressen.`);
 
 function request(url: URL, opts: DownloadOptions, signal: AbortSignal): Promise<IncomingMessage> {
   const isBlocked = opts.isBlocked ?? ((address) => isBlockedAddress(address));

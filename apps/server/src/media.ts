@@ -4,7 +4,7 @@ import type { FileHandle } from 'node:fs/promises';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { UserError } from './errors.js';
+import { RefusedError, UserError } from './errors.js';
 import { download, tooLarge, type DownloadOptions } from './safe-fetch.js';
 
 export const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
@@ -158,8 +158,8 @@ export async function listMedia(folders: readonly string[], query = '', limit = 
 
 /** Opens a file from an approved folder. Links that lead out of the folder and hidden files are refused. */
 export async function openLocal(folders: readonly string[], file: string, name?: string): Promise<Media> {
-  if (!folders.length) throw new UserError('No folder on this computer is approved yet. The user has to approve one in WP-Assistent first.', 'Es ist noch kein Ordner freigegeben.');
-  const refused = new UserError(`This file is not in an approved folder. Approved: ${folders.join(', ')}. Only the user can approve more folders, in WP-Assistent.`, 'Die Datei liegt nicht in einem freigegebenen Ordner.');
+  if (!folders.length) throw new RefusedError('No folder on this computer is approved yet. The user has to approve one in WP-Assistent first.', 'Es ist noch kein Ordner freigegeben.');
+  const refused = new RefusedError(`This file is not in an approved folder. Approved: ${folders.join(', ')}. Only the user can approve more folders, in WP-Assistent.`, 'Die Datei liegt nicht in einem freigegebenen Ordner.');
   if (!path.isAbsolute(file) || file.includes('\0')) throw new UserError('Give the complete path of the file, as list_media_files returns it.', 'Claude hat keinen vollständigen Pfad angegeben.');
   // The same answer whether the file exists or not: Claude must not explore the disk this way.
   const candidate = path.resolve(file);

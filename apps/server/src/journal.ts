@@ -12,7 +12,9 @@ export interface JournalEntry {
   ms: number;
   /** Backup made before the change */
   backup?: string;
-  /** Why it did not run or failed */
+  /** WP-Assistent did not allow it: nothing was run. */
+  refused?: true;
+  /** Why it was refused or failed */
   error?: string;
 }
 
