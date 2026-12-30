@@ -43,7 +43,8 @@ const SAFETY = [
 
 const LIMITS = [
   { title: 'Erlaubte Änderungen reichen weit', text: 'Claude kann dann alles, was dein SSH-Benutzer kann, auch PHP-Code ausführen. Bei einem Hosting-Paket betrifft das womöglich weitere Seiten im selben Paket.' },
-  { title: 'Was Claude liest, geht an Anthropic', text: 'Das können personenbezogene Daten sein, zum Beispiel Benutzer oder Bestellungen. Kläre das, bevor du solche Seiten verbindest.' },
+  { title: 'Claude Code hat eine eigene Befehlszeile', text: 'Je nach deinen Einstellungen führt es dort selbst Befehle aus, also auch die von WP-Assistent. Erlaube ihm Befehle mit `wp-assistant` nicht dauerhaft, sonst kann es eine echte Seite selbst freigeben. Claude Desktop hat keine solche Befehlszeile.' },
+  { title: 'Was Claude liest, geht an Anthropic', text: 'Das können personenbezogene Daten sein, zum Beispiel Benutzer oder Bestellungen, und Zugangsdaten, die ein Plugin in seinen Einstellungen ablegt. Kläre das, bevor du solche Seiten verbindest.' },
   { title: 'Gesichert wird nur die Datenbank', text: 'Gelöschte Dateien kommen damit nicht zurück, und hochgeladene verschwinden nicht. Tabellen, die erst nach der Sicherung entstanden sind, bleiben stehen.' },
   { title: 'Testseiten werden nicht gesichert', text: 'Claude darf sie sofort ändern. Ordne eine Seite, auf die es ankommt, deshalb immer als echte Seite ein.' },
   { title: 'Nicht in der ersten Version', text: 'Claude im Browser oder auf dem Handy, Hoster ohne SSH, Umzug zu einem anderen Hoster, gekaufte Plugins als ZIP-Datei und Windows.' }
@@ -158,10 +159,11 @@ const LIMITS = [
 
         <InstallStep :number="2" title="Seite verbinden">
           <p>Eine Testseite in einem Container, Anmeldung mit SSH-Schlüssel:</p>
-          <CodeBlock code="wp-assistant site add &quot;Testseite&quot; --host mein-server --user admin --container wordpress" />
+          <CodeBlock code="wp-assistant site add &quot;Testseite&quot; --host mein-server --user admin --container wordpress --test" />
           <p>
             Eine echte Seite, Anmeldung mit Passwort. Durch <code class="text-[0.88em]">--live</code> steht sie zuerst auf
-            „Nur lesen“. Ohne diese Angabe gilt sie als Testseite.
+            „Nur lesen“. Gibst du weder <code class="text-[0.88em]">--live</code> noch <code class="text-[0.88em]">--test</code>
+            an, fragt das Programm nach.
           </p>
           <CodeBlock code="wp-assistant site add &quot;Meine Seite&quot; --host ssh.example.org --user web123 --password --live" />
           <p>Das Programm zeigt den Fingerabdruck des Servers. Vergleiche ihn mit der Angabe deines Hosters, bevor du ihn bestätigst.</p>
@@ -255,7 +257,7 @@ const LIMITS = [
             {{ item.title }}
           </h3>
           <p class="mt-2 max-w-[62ch]">
-            {{ item.text }}
+            <RichText :text="item.text" />
           </p>
         </li>
       </ul>
