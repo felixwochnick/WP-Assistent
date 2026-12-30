@@ -146,11 +146,15 @@ export class Ssh {
     } finally {
       fs.rmSync(ticket, { force: true });
     }
-    // 255 is ssh's own code for problems, but PHP uses it as well: ssh's messages count, or that there is no word at all
-    // (the server has dropped the connection; PHP says what went wrong). No code: the helper had no answer (any more) and
-    // stopped ssh.
-    const silent = !r.stderr.trim() && !r.stdout.length;
-    const problem = r.code === 255 ? problemIn(r.stderr) ?? (silent ? 'lost' : null) : r.code === null && !r.timedOut && /^wp-assistant: /m.test(r.stderr) ? 'login' : null;
+    let problem: SshProblem | null = null;
+    if (r.code === 255) {
+      // ssh's own code for problems, but PHP uses it as well: ssh's messages count. When the server has dropped the
+      // connection there may be none, but then the shared connection is gone, too.
+      const silent = !r.stderr.trim() && !r.stdout.length;
+      problem = problemIn(r.stderr) ?? (silent && !(await this.connected(login)) ? 'lost' : null);
+    } else if (r.code === null && !r.timedOut && /^wp-assistant: /m.test(r.stderr)) {
+      problem = 'login'; // the helper had no answer (any more) and stopped ssh
+    }
     if (problem) throw new SshError(problem, explain(problem, login, r.stderr));
     return r;
   }
@@ -196,9 +200,15 @@ export class Ssh {
     fs.writeFileSync(this.knownHosts, `${[...kept, ...key.lines.split('\n').filter(Boolean)].join('\n')}\n`, { mode: 0o600 });
   }
 
+  /** Is there a connection that the next command would share? */
+  private async connected(login: Login): Promise<boolean> {
+    return (await run('ssh', ['-O', 'check', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 })).code === 0;
+  }
+
   /**
    * The next command logs in again, e.g. after the password was changed or the site was removed. Commands that are running
-   * finish first ("stop", not "exit"): other sites and programs with the same server and user share the connection.
+   * finish first ("stop", not "exit"): other sites and programs with the same server and user share the connection. So it
+   * also stays as long as a command that hangs on the server, even when nobody waits for that one any more.
    */
   async close(login: Login): Promise<void> {
     await run('ssh', ['-O', 'stop', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 }).catch(() => {});

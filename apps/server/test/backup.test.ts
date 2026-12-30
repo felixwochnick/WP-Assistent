@@ -63,3 +63,13 @@ test('when putting back fails, the message leads to the state before', async (t)
     });
   }
 });
+
+test('when the server prints why it cannot save, the message says it', async (t) => {
+  const broken = {
+    wp: async (_s: Site, _a: string[], opts: { sink: NodeJS.WritableStream }) => {
+      opts.sink.end('\nParse error: syntax error in /srv/www/wp-config.php on line 3\n');
+      return { code: 255, stdout: Buffer.alloc(0), stderr: '', truncated: false, timedOut: false };
+    },
+  } as unknown as WordPress;
+  await assert.rejects(new Backups(tempDir(t), broken, () => 5).create(site), /„Shop“ ist fehlgeschlagen: Parse error: syntax error in \/srv\/www\/wp-config\.php on line 3$/);
+});
