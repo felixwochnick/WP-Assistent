@@ -18,6 +18,12 @@ export interface LoginResult extends Found {
   containers: { name: string; image: string }[];
 }
 
+/** Inside a container WP-CLI runs as the owner of the files, so that new files belong to the web server as well. */
+export function containerUser(installations: Found['installations'], folder: string): { user?: string } {
+  const owner = installations.find((i) => i.path === folder)?.owner;
+  return owner && owner !== 'root' && owner !== 'UNKNOWN' ? { user: owner } : {};
+}
+
 export class Connector {
   private readonly keys = new Map<string, HostKey>();
 

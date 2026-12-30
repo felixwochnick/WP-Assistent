@@ -14,6 +14,16 @@ export interface SiteCheck {
   updates: { plugins: number; themes: number; core: number };
 }
 
+export interface Extension {
+  name: string;
+  title: string;
+  version: string;
+  /** active, inactive, must-use, parent … */
+  status: string;
+  /** The newer version, when there is one. */
+  update?: string;
+}
+
 export interface Found {
   /** Programs named wp, the best one first. */
   wp: string[];
@@ -80,6 +90,25 @@ export class WordPress {
       count(['core', 'check-update', '--format=count']),
     ]);
     return { version, wpCli: wpCli.replace(/^WP-CLI /, ''), url, title, updates: { plugins, themes, core } };
+  }
+
+  /** The installed plugins and themes. */
+  async extensions(site: Site): Promise<{ plugins: Extension[]; themes: Extension[] }> {
+    const list = async (type: 'plugin' | 'theme'): Promise<Extension[]> => {
+      const text = await this.value(site, [type, 'list', '--fields=name,title,version,status,update,update_version', '--format=json']);
+      let rows: Record<string, string>[];
+      try {
+        rows = JSON.parse(text.slice(Math.max(text.search(/^\[/m), 0))) as Record<string, string>[]; // PHP warnings may stand before it
+      } catch {
+        throw new UserError(`WordPress hat die Liste der ${type === 'plugin' ? 'Plugins' : 'Themes'} nicht lesbar ausgegeben: ${text.slice(0, 200)}`);
+      }
+      return rows.map((r) => ({
+        name: r.name ?? '', title: r.title || r.name || '', version: r.version ?? '', status: r.status ?? '',
+        ...(r.update === 'available' ? { update: r.update_version || '?' } : {}),
+      }));
+    };
+    const [plugins, themes] = await Promise.all([list('plugin'), list('theme')]);
+    return { plugins, themes };
   }
 
   /** Looks for WP-CLI, Docker and WordPress on the server, or in one container that the person has chosen. */

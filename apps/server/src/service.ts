@@ -72,6 +72,7 @@ export async function startService(paths: Paths, assistant: Assistant, opts: { i
         clearInterval(timer);
         fs.rmSync(addressFile(paths), { force: true });
         await app.close();
+        await assistant.settled(); // a change goes on when the one who asked for it is gone
         for (const site of assistant.config.read().sites) await assistant.ssh.close(site);
         unlock();
         done();

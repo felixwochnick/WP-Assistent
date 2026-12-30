@@ -17,15 +17,19 @@ export function sameSecret(a: string, b: string): boolean {
   return crypto.timingSafeEqual(hash(a), hash(b));
 }
 
-export function buildServer({ assistant, token }: ServerOptions): FastifyInstance {
+/** A server that web pages in a browser cannot reach: neither by a foreign name that leads to 127.0.0.1 nor by scripts. */
+export function localServer(): FastifyInstance {
   const app = fastify({ logger: false, bodyLimit: 16 * 1024 * 1024 });
-
-  // Web pages in a browser must not reach the service: neither by a foreign name that leads to 127.0.0.1 nor by scripts.
   app.addHook('onRequest', async (req, reply) => {
     if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? '') || req.headers.origin !== undefined) {
       return reply.code(403).send({ error: 'forbidden' });
     }
   });
+  return app;
+}
+
+export function buildServer({ assistant, token }: ServerOptions): FastifyInstance {
+  const app = localServer();
 
   app.get('/health', async () => ({ name: 'wp-assistant', version: VERSION }));
 

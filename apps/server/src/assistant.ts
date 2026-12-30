@@ -72,6 +72,7 @@ export class Assistant {
   readonly wordpress: WordPress;
   readonly backups: Backups;
   readonly journal: Journal;
+  /** The last change of every site; never rejects. */
   private readonly queue = new Map<string, Promise<unknown>>();
 
   constructor(private readonly opts: AssistantOptions) {
@@ -104,8 +105,8 @@ export class Assistant {
     });
   }
 
-  async media(query?: string): Promise<{ folders: string[]; files: MediaFile[]; more: boolean }> {
-    const folders = this.config.read().mediaFolders;
+  /** `folders`: all approved ones unless given. */
+  async media(query?: string, folders = this.config.read().mediaFolders): Promise<{ folders: string[]; files: MediaFile[]; more: boolean }> {
     return { folders, ...(await listMedia(folders, query)) };
   }
 
@@ -176,11 +177,16 @@ export class Assistant {
     });
   }
 
+  /** Waits until no change is running any more, e.g. before the program ends. */
+  async settled(): Promise<void> {
+    await Promise.all(this.queue.values());
+  }
+
   /** One change at a time per site, in the order they came; other programs (command line) wait as well. */
   private exclusive<T>(siteId: string, action: () => Promise<T>): Promise<T> {
     const locked = async () => {
       const release = await waitForLock(path.join(this.opts.paths.runtime, `site-${siteId}.lock`), WRITE_TIMEOUT);
-      if (!release) throw new UserError('Another change of this site is still running. Try again later.');
+      if (!release) throw new UserError('Another change of this site is still running. Try again later.', 'Auf dieser Seite läuft noch eine andere Änderung. Versuche es später noch einmal.');
       try {
         return await action();
       } finally {

@@ -62,7 +62,10 @@ export class ConfigStore {
     try {
       json = JSON.parse(text);
     } catch (err) {
-      throw new UserError(`${path.basename(this.file)} cannot be read (${messageOf(err)}). The file was not changed: ${this.file}`);
+      throw new UserError(
+        `${path.basename(this.file)} cannot be read (${messageOf(err)}). The file was not changed: ${this.file}`,
+        `Die Einstellungen sind nicht lesbar (${messageOf(err)}). Die Datei wurde nicht verändert: ${this.file}`,
+      );
     }
     return parse(configSchema, json, this.file);
   }
@@ -83,6 +86,9 @@ export class ConfigStore {
     const { sites } = this.read();
     const site = sites.find((s) => s.id === id);
     if (site) return site;
-    throw new UserError(`There is no site "${id}". ${sites.length ? `Sites: ${sites.map((s) => s.id).join(', ')}` : 'No site is connected yet: the user has to connect one first.'}`);
+    throw new UserError(
+      `There is no site "${id}". ${sites.length ? `Sites: ${sites.map((s) => s.id).join(', ')}` : 'No site is connected yet: the user has to connect one first.'}`,
+      `Eine Seite „${id}“ gibt es nicht.`,
+    );
   }
 }

@@ -3,13 +3,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { parseArgs } from 'node:util';
+import { runApp, takeSecret } from './app-mode.js';
 import { runAskpass } from './askpass.js';
 import { Assistant } from './assistant.js';
 import type { SiteInput } from './config.js';
-import { Connector } from './connector.js';
-import { messageOf, UserError } from './errors.js';
+import { Connector, containerUser } from './connector.js';
+import { germanOf, UserError } from './errors.js';
 import { systemKeyring } from './keyring.js';
-import { self } from './launch.js';
+import { launcher, self } from './launch.js';
 import { approvableFolder } from './media.js';
 import { createFolders, resolvePaths } from './paths.js';
 import { AlreadyRunning, startService } from './service.js';
@@ -110,16 +111,20 @@ export async function main(argv: readonly string[]): Promise<number> {
   const terminal = new Terminal();
   try {
     if (command === 'mcp-stdio') {
-      await runStdio(paths, [...self(), 'serve', '--background']);
+      await runStdio(paths, [...launcher(), 'serve', '--background']);
       return -1; // runs until Claude closes the connection
     }
     if (command === 'mcp-config') {
-      const [program, ...args] = [...self(), 'mcp-stdio'];
+      const [program, ...args] = [...launcher(), 'mcp-stdio'];
       print(JSON.stringify({ mcpServers: { 'wp-assistant': { command: program, args } } }, null, 2));
       return 0;
     }
 
     const assistant = new Assistant({ paths, askpass: [...self(), 'askpass'] });
+    if (command === '--app') {
+      await runApp({ paths, assistant, keyring: systemKeyring(), secret: takeSecret(process.env), input: process.stdin, emit: (event) => print(JSON.stringify(event)) });
+      return 0;
+    }
     if (command === 'serve') {
       const service = await startService(paths, assistant, argv.includes('--background') ? { idleMinutes: 30 } : {});
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void service.stop());
@@ -176,8 +181,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           if (!folder) throw new UserError('WordPress wurde nicht gefunden. Gib den Ordner mit --path an.');
           const program = values.wp ?? wp[0];
           if (!program) throw new UserError('WP-CLI wurde nicht gefunden. Installiere es auf dem Server oder gib es mit --wp an.');
-          const owner = installations.find((i) => i.path === folder)?.owner;
-          if (docker && owner && owner !== 'root' && owner !== 'UNKNOWN') docker.user = owner;
+          if (docker) docker = { ...docker, ...containerUser(installations, folder) };
           const { site, check } = await connector.finish({ ...login, name: title, kind: values.live ? 'live' : 'test', wp: { path: folder, command: [program] }, ...(docker ? { docker } : {}) });
           print(`„${site.name}“ ist verbunden (${site.id}): WordPress ${check.version}, ${check.url}`);
           print(site.access === 'read' ? `Claude darf nur lesen. Änderungen erlaubst du mit: wp-assistant site access ${site.id} write` : 'Claude darf Änderungen machen.');
@@ -262,7 +266,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       }
     }
   } catch (err) {
-    process.stderr.write(`${err instanceof UserError || (err as { code?: string }).code?.startsWith('ERR_PARSE_ARGS') ? messageOf(err) : (err as Error)?.stack ?? err}\n`);
+    process.stderr.write(`${err instanceof UserError || (err as { code?: string }).code?.startsWith('ERR_PARSE_ARGS') ? germanOf(err) : (err as Error)?.stack ?? err}\n`);
     return err instanceof AlreadyRunning ? 3 : 1;
   } finally {
     terminal.close();
