@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { oneLine } from './agents.js';
 import { runApp, takeSecret } from './app-mode.js';
 import { ASKPASS_ENV, runAskpass } from './askpass.js';
 import { Assistant } from './assistant.js';
@@ -47,13 +48,14 @@ Agenten
   wp-assistant mcp-config [<Agent>]           Eintrag zum Kopieren zeigen
   wp-assistant mcp-stdio                      so starten Agenten das Programm
 
-Bei Live-Seiten bestätigt ein Mensch im Terminal, wenn Änderungen erlaubt, die Seite als Test eingeordnet oder eine
-Sicherung zurückgespielt wird.
+Ein Mensch bestätigt im Terminal: eine Seite als Test einordnen, Änderungen an einer Live-Seite erlauben, ihre
+Sicherungen zurückspielen oder löschen, einen Ordner freigeben und einen neuen Fingerabdruck.
 
   wp-assistant serve | version | help
 `;
 
-const print = (text: string) => process.stdout.write(`${text}\n`);
+/** Texts of websites and agents are part of it: without the characters that control a terminal. */
+const print = (text: string) => process.stdout.write(`${text.replace(/[^\P{Cc}\n\t]/gu, ' ')}\n`);
 
 function need(value: string | undefined, what: string): string {
   if (!value) throw new UserError(`${what} fehlt. Hilfe: wp-assistant help`);
@@ -129,6 +131,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       case 'site add': {
         const title = need(name, 'Der Name der Seite');
         if (values.live && values.test) throw new UserError('Gib entweder --test oder --live an.');
+        // Agents may change a test site at once and without a backup, so nobody else may say that it is one.
+        if (!values.live) terminal.needsPerson(' Mit --live geht es auch so, dann dürfen Agenten die Seite nur lesen.');
         const login = {
           id: connector.freeId(title),
           ssh: {
@@ -141,7 +145,8 @@ export async function main(argv: readonly string[]): Promise<number> {
         };
         const key = await connector.scan(login);
         if (!(await confirmKey(key))) throw new UserError('Nicht bestätigt, es wurde nichts gespeichert.');
-        const live = values.live || (!values.test && !(await terminal.confirm('Ist das eine Testseite, auf der nichts verloren gehen kann?')));
+        const live = values.live || !(await terminal.person('Ist das eine Testseite, auf der nichts verloren gehen kann? Agenten dürfen sie sofort ändern, ohne Sicherung.'));
+        if (live && values.test) throw new UserError('Nicht bestätigt, es wurde nichts gespeichert.');
         const password = values.password ? await terminal.password('SSH-Passwort: ') : undefined;
         const found = await connector.login(login, key.fingerprint, password);
         try {
@@ -200,18 +205,21 @@ export async function main(argv: readonly string[]): Promise<number> {
         print('Das Passwort liegt im Schlüsselbund.');
         return 0;
       case 'site trust':
+        terminal.needsPerson();
         if (!(await connector.trustAgain(need(name, 'Die Seite'), confirmKey))) throw new UserError('Nicht bestätigt, es wurde nichts geändert.');
         print('Der Server ist bestätigt.');
         return 0;
       case 'site remove': {
         const site = assistant.config.site(need(name, 'Die Seite'));
-        if (!(await sure(`„${site.name}“ trennen${values.backups ? ' und ihre Sicherungen löschen' : ''}? Die Webseite selbst bleibt, wie sie ist.`))) return 1;
+        const question = `„${site.name}“ trennen${values.backups ? ' und ihre Sicherungen löschen' : ''}? Die Webseite selbst bleibt, wie sie ist.`;
+        if (!(await (values.backups && site.kind === 'live' ? terminal.person(question) : sure(question)))) return 1;
         await connector.remove(site.id, values.backups);
         print(`„${site.name}“ ist getrennt.`);
         return 0;
       }
       case 'folder add': {
         const folder = approvableFolder(need(name, 'Der Ordner'));
+        if (!(await terminal.person(`Dürfen Agenten Dateien aus ${folder} auf deine Seiten hochladen?`))) return 1;
         assistant.config.update((c) => (c.mediaFolders = [...new Set([...c.mediaFolders, folder])]));
         print(`Agenten dürfen Dateien aus ${folder} hochladen.`);
         return 0;
@@ -256,7 +264,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       default: {
         if (command === 'log') {
           for (const e of assistant.journal.list(Number(positionals[0]) || 30)) {
-            print(`${time(e.time)}\t${e.site}\t${e.agent ?? '-'}\t${e.ok ? 'ok' : e.refused ? 'abgelehnt' : 'Fehler'}\t${e.action} ${e.args.join(' ')}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${e.error}` : ''}`);
+            print(`${time(e.time)}\t${oneLine(e.site)}\t${e.agent ?? '-'}\t${e.ok ? 'ok' : e.refused ? 'abgelehnt' : 'Fehler'}\t${oneLine([e.action, ...e.args].join(' '))}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${oneLine(e.error)}` : ''}`);
           }
           return 0;
         }

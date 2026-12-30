@@ -63,13 +63,13 @@ wp-assistant mcp-config                          # Eintrag für jeden anderen Ag
 wp-assistant help
 ```
 
-Gibst du weder `--live` noch `--test` an, fragt das Programm, ob auf der Seite nichts verloren gehen kann. Im Zweifel gilt
-sie als Live.
+Gibst du `--live` nicht an, fragt das Programm, ob auf der Seite nichts verloren gehen kann. Nur dann ist sie eine Testseite.
 
 ## Was geschützt ist
 
-- **Live-Seiten** stehen auf „Nur lesen“, bis du Änderungen erlaubst. Auf der Befehlszeile geht das nur in einem Terminal,
-  nicht aus der Shell eines Agenten.
+- **Live-Seiten** stehen auf „Nur lesen“, bis du Änderungen erlaubst.
+- **Freigaben** gibt es auf der Befehlszeile nur mit deiner Bestätigung in einem Terminal, nicht aus der Shell eines Agenten.
+  Das gilt für Änderungen an Live-Seiten, Testseiten und Ordner, ebenso für das Zurückspielen und Löschen von Sicherungen.
 - **Vor jeder Änderung** an einer Live-Seite wird die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert
   nichts. Zurückspielen kannst du sie in der App.
 - **Passwörter** liegen nur im Schlüsselbund. Agenten, das Protokoll und die Konfiguration sehen sie nie.

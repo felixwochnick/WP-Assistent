@@ -39,11 +39,16 @@ export class Terminal {
    * they would also find a way to answer a question that comes through a pipe. This keeps it from happening in passing; an
    * agent with the rights of the user could still get around it on purpose.
    */
-  async person(question: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
-    const agent = agentShell(env);
-    if (agent) throw new UserError(`Das entscheidet ein Mensch, nicht ein Agent (${agent}). Mach es in der App oder in einem eigenen Terminal.`);
-    if (!process.stdin.isTTY || !process.stderr.isTTY) throw new UserError('Das muss jemand in einem Terminal bestätigen. Über eine Pipe oder mit --yes geht es nicht.');
+  async person(question: string): Promise<boolean> {
+    this.needsPerson();
     return this.confirm(question);
+  }
+
+  /** Throws when nobody could answer `person`. `otherwise`: what is possible without a person. */
+  needsPerson(otherwise = ''): void {
+    const agent = agentShell(process.env);
+    if (agent) throw new UserError(`Das entscheidet ein Mensch, nicht ein Agent (${agent}). Mach es in der App oder in einem eigenen Terminal.${otherwise}`);
+    if (!process.stdin.isTTY || !process.stderr.isTTY) throw new UserError(`Das muss jemand in einem Terminal bestätigen. Über eine Pipe oder mit --yes geht es nicht.${otherwise}`);
   }
 
   password(question: string): Promise<string> {

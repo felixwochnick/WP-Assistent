@@ -75,6 +75,24 @@ test('TOML: our tables are replaced with their sub tables, comments of the next 
   assert.equal(writeEntry(text, 'toml', TOML, undefined), '# about b\n[mcp_servers.b]\ncommand = "b"\n');
 });
 
+test('TOML: what somebody has written below our table stays, also when it is only comments', () => {
+  const ours = '[mcp_servers.wp-assistant]\ncommand = "old"\nargs = [\n  "a", # one\n]\n';
+  const off = '# [mcp_servers.github]\n# command = "npx"\n';
+  for (const [before, after] of [
+    [`a = 1\n\n${ours}\n${off}`, `a = 1\n\n${off}`],
+    [`a = 1\n\n${ours}${off}`, `a = 1\n\n${off}`],
+    [`${ours}\n${off}\n# about tui\n[tui]\nb = 1\n`, `${off}\n# about tui\n[tui]\nb = 1\n`],
+    [`a = 1\n\n${ours}\n\n[tui]\nb = 1\n`, 'a = 1\n\n\n[tui]\nb = 1\n'],
+    [`a = 1\n\n${ours}`, 'a = 1\n'],
+    [ours.trimEnd(), ''],
+  ] as const) {
+    assert.equal(writeEntry(before, 'toml', TOML, undefined), after);
+    const renewed = writeEntry(before, 'toml', TOML, ENTRY);
+    assert.deepEqual(readEntry(renewed, 'toml', TOML), ENTRY);
+    assert.equal(writeEntry(renewed, 'toml', TOML, undefined), after);
+  }
+});
+
 test('TOML: other ways to write it are refused instead of guessed', () => {
   for (const text of [
     'mcp_servers = { wp-assistant = { command = "x" } }\n',

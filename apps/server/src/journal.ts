@@ -30,6 +30,7 @@ export class Journal {
 
   add(entry: Omit<JournalEntry, 'time'>): void {
     const line: JournalEntry = { time: new Date().toISOString(), ...entry, args: maskSecrets(entry.args).map((a) => (a.length > 300 ? `${a.slice(0, 300)}…` : a)) };
+    line.site = line.site.slice(0, 100); // an agent may ask for a site that does not exist
     if (line.error) line.error = line.error.slice(0, 500);
     try {
       if (fs.statSync(this.file).size > MAX_BYTES) fs.renameSync(this.file, `${this.file}.1`);

@@ -22,5 +22,7 @@ test('notices the shell of an agent', () => {
   assert.equal(agentShell({ CLAUDECODE: '1' }), 'Claude Code');
   assert.equal(agentShell({ CODEX_SANDBOX: 'seatbelt' }), 'Codex');
   assert.equal(agentShell({ CURSOR_AGENT: '1' }), 'Cursor');
+  assert.equal(agentShell({ CLINE_ACTIVE: 'true' }), 'Cline');
+  assert.match(agentShell({ AGENT: 'x' })!, /Variable AGENT$/, 'tells the person what to look for');
   assert.equal(agentShell({ PATH: '/usr/bin', CURSOR_TRACE_ID: 'x', TERM_PROGRAM: 'vscode', CLAUDECODE: '' }), null);
 });

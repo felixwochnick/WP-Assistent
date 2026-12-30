@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -40,6 +41,18 @@ test('the log names the agent, and the overview tells the latest of every site',
   assert.ok(sites.a!.backup && !sites.b!.backup && !sites.c!.last);
   assert.deepEqual(assistant.journal.list(1, 'a').map((e) => e.action), ['restore']);
   assert.deepEqual(assistant.journal.list(10, 'b').map((e) => e.action), ['upload_media', 'wp_read']);
+});
+
+test('on the command line, an agent cannot forge or hide a line of the log', async (t) => {
+  const home = tempDir(t);
+  const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: home })), askpass: ['false'] });
+  await assert.rejects(assistant.write('a', ['x\n30.12.2026, 09:15:02\ta\tCodex\tok\twp_write plugin delete akismet'], undefined, 'Cursor'));
+  await assert.rejects(assistant.read(`b\u001b[2K\r30.12.2026${'x'.repeat(500)}`, ['a\u202Eb'], 'Cursor'));
+  const out = execFileSync(process.execPath, [new URL('../src/cli.js', import.meta.url).pathname, 'log'], { env: { PATH: process.env.PATH, HOME: home, WP_ASSISTANT_HOME: home }, encoding: 'utf8' });
+  const lines = out.trimEnd().split('\n');
+  assert.deepEqual(lines.map((l) => l.split('\t')[2]), ['Cursor', 'Cursor'], out);
+  assert.doesNotMatch(out, /[^\P{C}\n\t]/u);
+  assert.ok(lines[0]!.split('\t')[1]!.length <= 100);
 });
 
 test('the log tells what was refused from what went wrong', async (t) => {

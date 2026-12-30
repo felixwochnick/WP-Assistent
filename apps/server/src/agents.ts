@@ -10,7 +10,11 @@ export interface Place {
   home: string;
   env: NodeJS.ProcessEnv;
   platform: NodeJS.Platform;
+  /** Folders for programs that are searched besides PATH and home. */
+  system: readonly string[];
 }
+
+export const SYSTEM_FOLDERS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 export interface Agent {
   id: string;
@@ -32,6 +36,15 @@ export interface Agent {
 /** Longer than the longest command (15 minutes) plus its backup. Many agents give up after one minute otherwise. */
 export const CALL_SECONDS = 50 * 60;
 
+/** Whether a file mentions our entry; only to choose between two files of the same agent. */
+const mentions = (file: string) => {
+  try {
+    return fs.readFileSync(file, 'utf8').includes('"wp-assistant"');
+  } catch {
+    return false;
+  }
+};
+
 const config = (p: Place) => p.env.XDG_CONFIG_HOME || path.join(p.home, '.config');
 const support = (p: Place, name: string) => path.join(p.platform === 'darwin' ? path.join(p.home, 'Library', 'Application Support') : config(p), name);
 const there = (...files: string[]) => files.some((f) => fs.existsSync(f));
@@ -40,7 +53,7 @@ const there = (...files: string[]) => files.some((f) => fs.existsSync(f));
 export function findCommand(name: string, p: Place): string | null {
   const dirs = [
     ...(p.env.PATH ?? '').split(':').filter((d) => path.isAbsolute(d)),
-    ...['.local/bin', `.${name}/bin`, '.npm-global/bin', '.bun/bin'].map((d) => path.join(p.home, d)), '/opt/homebrew/bin', '/usr/local/bin',
+    ...['.local/bin', `.${name}/bin`, '.npm-global/bin', '.bun/bin'].map((d) => path.join(p.home, d)), ...p.system,
   ];
   const usable = (file: string) => {
     try {
@@ -118,7 +131,10 @@ export const AGENTS: Agent[] = [
   {
     id: 'opencode', name: 'opencode', uses: 'Befehlszeile und Desktop-App', next: 'Gilt ab der nächsten Sitzung.',
     format: 'jsonc', servers: ['mcp'],
-    file: (p) => ['opencode.jsonc', 'opencode.json'].map((f) => path.join(config(p), 'opencode', f)).find((f) => there(f)) ?? path.join(config(p), 'opencode', 'opencode.jsonc'),
+    file: (p) => {
+      const files = ['opencode.jsonc', 'opencode.json'].map((f) => path.join(config(p), 'opencode', f)); // it reads both
+      return files.find(mentions) ?? files.find((f) => there(f)) ?? files[0]!;
+    },
     found: (p) => there(path.join(config(p), 'opencode')) || findCommand('opencode', p) !== null,
     entry: (c, env) => ({ type: 'local', command: [...c], ...(env ? { environment: env } : {}), timeout: CALL_SECONDS * 1000 }),
   },
@@ -153,13 +169,16 @@ const NAMES: [RegExp, string][] = [
   [/devin|windsurf/i, 'Devin'],
 ];
 
+/** Text of others in one line, without anything that could change other lines of the log or a terminal. */
+export const oneLine = (text: string) => text.replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim();
+
 /**
  * How an agent introduced itself, for the log. That is what the program says about itself, no proof. An unknown name is
- * kept, but without anything that could change a line of the log or a terminal. undefined: it has no name.
+ * kept, but harmless and short. undefined: it has no name.
  */
 export function agentName(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
-  const name = raw.normalize('NFC').replace(/[\p{C}\p{Z}\s]+/gu, ' ').trim();
+  const name = oneLine(raw.normalize('NFC'));
   const known = NAMES.find(([pattern]) => pattern.test(name))?.[1];
   return known ?? ([...name].slice(0, 40).join('').trim() || undefined);
 }
@@ -173,8 +192,10 @@ const SHELLS: [string, (env: NodeJS.ProcessEnv) => unknown][] = [
   ['Gemini CLI', (e) => e.GEMINI_CLI],
   ['GitHub Copilot', (e) => e.COPILOT_CLI || e.COPILOT_AGENT_SESSION_ID],
   ['opencode', (e) => e.OPENCODE || e.OPENCODE_CLIENT],
+  ['Cline', (e) => e.CLINE_ACTIVE],
   ['Augment', (e) => e.AUGMENT_AGENT],
-  ['Ein Agent', (e) => e.AI_AGENT || e.AGENT],
+  ['erkannt an der Variable AI_AGENT', (e) => e.AI_AGENT],
+  ['erkannt an der Variable AGENT', (e) => e.AGENT],
 ];
 
 /** The agent whose shell this program was started from, null when it was a person as far as one can tell. */

@@ -31,7 +31,7 @@ fs.writeFileSync(file, JSON.stringify(data));
 `,
     { mode: 0o755 },
   );
-  const clients = new Clients({ stdio: STDIO, home, env: { PATH: '/usr/bin' }, platform: 'linux' });
+  const clients = new Clients({ stdio: STDIO, home, env: {}, platform: 'linux', system: [] });
   const state = (id: string) => clients.status().find((c) => c.id === id)!;
   const calls = () => fs.readFileSync(path.join(home, 'calls'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]);
   return { home, desktop, bin, clients, state, calls };
@@ -47,7 +47,7 @@ test('Claude Desktop: only our entry changes, and the previous file is kept', as
   assert.deepEqual(JSON.parse(after), { globalShortcut: 'Alt+C', mcpServers: { notes: { command: 'npx', args: ['notes'], env: { KEY: 'x' } }, 'wp-assistant': { command: STDIO[0], args: ['mcp-stdio'] } } });
   assert.ok(after.startsWith(before.slice(0, before.indexOf('\n\t}\n}'))), 'what was there stands there as before');
   assert.equal(fs.statSync(desktop).mode & 0o777, 0o640);
-  assert.equal(fs.readFileSync(`${desktop}.bak`, 'utf8'), before);
+  assert.equal(fs.readFileSync(`${desktop}.wp-assistant.bak`, 'utf8'), before);
   assert.equal(state('claude-desktop').state, 'connected');
   await clients.disconnect('claude-desktop');
   assert.equal(fs.readFileSync(desktop, 'utf8'), before);
@@ -65,7 +65,7 @@ test('Claude Desktop: gets the variables that say where the files are', async (t
   const { home, desktop } = computer(t);
   const config = path.join(home, '.config');
   fs.writeFileSync(desktop, '{"mcpServers":{"wp-assistant":{"command":"/old","args":["mcp-stdio"],"env":{"A":"b"}}}}');
-  await new Clients({ stdio: STDIO, home, env: { PATH: '/usr/bin', XDG_CONFIG_HOME: config }, platform: 'linux' }).connect('claude-desktop');
+  await new Clients({ stdio: STDIO, home, env: { XDG_CONFIG_HOME: config }, platform: 'linux', system: [] }).connect('claude-desktop');
   assert.deepEqual(JSON.parse(fs.readFileSync(desktop, 'utf8')).mcpServers['wp-assistant'], { command: STDIO[0], args: ['mcp-stdio'], env: { A: 'b', XDG_CONFIG_HOME: config } });
 });
 
@@ -91,6 +91,39 @@ test('Claude Desktop: a link to the file stays a link', async (t) => {
   assert.ok(JSON.parse(fs.readFileSync(real, 'utf8')).mcpServers['wp-assistant']);
 });
 
+test('Claude Desktop: a link that leads nowhere is not replaced by a file', async (t) => {
+  const { home, desktop, clients } = computer(t);
+  fs.symlinkSync(path.join(home, 'not-mounted/config.json'), desktop);
+  await assert.rejects(clients.connect('claude-desktop'), /Verknüpfung, ihr Ziel fehlt: .*not-mounted/);
+  assert.ok(fs.lstatSync(desktop).isSymbolicLink());
+});
+
+test('a backup copy that somebody made is not touched', async (t) => {
+  const { desktop, clients } = computer(t);
+  fs.writeFileSync(desktop, '{}');
+  fs.writeFileSync(`${desktop}.bak`, 'from last year');
+  await clients.connect('claude-desktop');
+  assert.equal(fs.readFileSync(`${desktop}.bak`, 'utf8'), 'from last year');
+});
+
+test('permissions, byte order mark and encoding of the file stay as they are', async (t) => {
+  const { desktop, clients, state } = computer(t);
+  fs.writeFileSync(desktop, '\uFEFF{"a": "ü"}');
+  for (const mode of [0o664, 0o444]) {
+    fs.chmodSync(desktop, mode);
+    await clients.connect('claude-desktop');
+    await clients.disconnect('claude-desktop'); // the second change, when there is a copy already
+    assert.equal(fs.statSync(desktop).mode & 0o777, mode);
+  }
+  assert.match(fs.readFileSync(desktop, 'utf8'), /^\uFEFF\{"a": "ü"/);
+  const latin1 = Buffer.from('{"a": "ü"}', 'latin1');
+  fs.chmodSync(desktop, 0o644);
+  fs.writeFileSync(desktop, latin1);
+  assert.equal(state('claude-desktop').state, 'error');
+  await assert.rejects(clients.connect('claude-desktop'), /nicht verändert/);
+  assert.deepEqual(fs.readFileSync(desktop), latin1);
+});
+
 test('entries of another place are renewed, entries of other programs replaced only on request', async (t) => {
   const { desktop, clients, state } = computer(t);
   const write = (entry: unknown) => fs.writeFileSync(desktop, JSON.stringify({ mcpServers: { 'wp-assistant': entry } }));
@@ -100,6 +133,9 @@ test('entries of another place are renewed, entries of other programs replaced o
   assert.deepEqual(JSON.parse(fs.readFileSync(desktop, 'utf8')).mcpServers['wp-assistant'], { env: { WP_ASSISTANT_HOME: '/x' }, command: STDIO[0], args: ['mcp-stdio'] });
   write({ command: STDIO[0], args: ['mcp-stdio'], disabled: true });
   assert.equal(state('claude-desktop').state, 'off', 'switched off there');
+  await clients.disconnect('claude-desktop');
+  assert.deepEqual(JSON.parse(fs.readFileSync(desktop, 'utf8')).mcpServers, {}, 'it can be taken out all the same');
+  write({ command: STDIO[0], args: ['mcp-stdio'], disabled: true });
   await clients.connect('claude-desktop');
   assert.equal(state('claude-desktop').state, 'connected');
   write({ type: 'http', url: 'https://example.org/mcp', env: { SECRET: 'of another program' } });
@@ -168,8 +204,8 @@ test('every other agent: only our entry comes and goes, and it looks as the agen
     fs.writeFileSync(file, before);
     await clients.connect(id);
     assert.deepEqual([written(), state(id).state], [entry, 'connected'], id);
-    assert.equal(fs.readFileSync(`${file}.bak`, 'utf8'), before, id);
-    assert.deepEqual([(await new Clients({ stdio: ['/new', 'mcp-stdio'], home, env: {}, platform: 'linux' }).connect(id)).state, state(id).state, state(id).detail], ['connected', 'outdated', '/new'], id);
+    assert.equal(fs.readFileSync(`${file}.wp-assistant.bak`, 'utf8'), before, id);
+    assert.deepEqual([(await new Clients({ stdio: ['/new', 'mcp-stdio'], home, env: {}, platform: 'linux', system: [] }).connect(id)).state, state(id).state, state(id).detail], ['connected', 'outdated', '/new'], id);
     await clients.disconnect(id);
     assert.equal(fs.readFileSync(file, 'utf8'), before, id);
 
@@ -194,6 +230,19 @@ test('what the person has set in our entry stays when it is renewed', async (t) 
   fs.writeFileSync(opencode, '{"mcp":{"wp-assistant":{"type":"local","command":["/old","mcp-stdio"],"environment":{"A":"b"}}}}');
   await clients.connect('opencode');
   assert.deepEqual(JSON.parse(fs.readFileSync(opencode, 'utf8')).mcp['wp-assistant'], { type: 'local', command: STDIO, timeout: 3_000_000, environment: { A: 'b' } });
+});
+
+test('opencode reads two files: the one with our entry is changed', async (t) => {
+  const { home, clients, state } = computer(t);
+  const file = (name: string) => path.join(home, '.config/opencode', name);
+  fs.mkdirSync(path.dirname(file('x')));
+  fs.writeFileSync(file('opencode.json'), JSON.stringify({ mcp: { 'wp-assistant': { type: 'local', command: STDIO } } }));
+  fs.writeFileSync(file('opencode.jsonc'), '{ "theme": "x" } // mine\n');
+  assert.equal(state('opencode').state, 'connected');
+  await clients.disconnect('opencode');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file('opencode.json'), 'utf8')), { mcp: {} });
+  await clients.connect('opencode');
+  assert.match(fs.readFileSync(file('opencode.jsonc'), 'utf8'), /"wp-assistant"[^]*\/\/ mine\n$/);
 });
 
 test('an entry to copy by hand, for every agent', (t) => {

@@ -31,14 +31,18 @@ function startProgram(t: TestContext) {
       child.on('close', (code) => resolve({ code, out, err }));
       child.stdin.end(input);
     });
-  /** A person in a terminal, who answers every question with yes. */
-  const person = (args: string[]) =>
+  /** A person in a terminal, who answers every question with yes and knows the password. */
+  const person = (args: string[], password = '') =>
     new Promise<{ code: number | null; out: string }>((resolve) => {
       const child = spawn('script', ['-qec', [...program, ...args].map((a) => `'${a}'`).join(' '), '/dev/null'], { env: { ...env, SHELL: '/bin/sh' } });
       let out = '';
+      let answered = 0;
       child.stdout.on('data', (d) => {
         out += d;
-        if (/\[j\/N\] $/.test(out)) child.stdin.end('j\n');
+        const question = /(\[j\/N\]|Passwort:) $/.exec(out.slice(answered));
+        if (!question) return;
+        answered = out.length;
+        child.stdin.write(question[1] === 'Passwort:' ? `${password}\n` : 'j\n');
       });
       child.on('close', (code) => resolve({ code, out }));
     });
@@ -51,14 +55,14 @@ test('connects a site with a password on the command line', async (t) => {
   const { wpa, person, home } = startProgram(t);
   const name = `Müllers Seite ${crypto.randomBytes(3).toString('hex')}`;
   const add = ['site', 'add', name, '--host', direct.host, '--port', String(direct.port), '--user', direct.user, '--password'];
-  const no = await wpa(add, 'n\n');
+  assert.match((await wpa(add, 'j\nj\n')).err, /Mit --live geht es auch so/);
+  const no = await wpa([...add, '--live'], 'n\n');
   assert.equal(no.code, 1);
   assert.match(no.out, /SHA256:/);
   assert.match(no.err, /Nicht bestätigt/);
-  const wrong = await wpa(add, 'j\nn\nfalsch\n');
-  assert.match(wrong.err, /Ist das eine Testseite/);
+  const wrong = await wpa([...add, '--live'], 'j\nfalsch\n');
   assert.match(wrong.err, /Passwort abgelehnt/);
-  assert.match((await wpa([...add, '--port', 'abc'])).err, /^Nicht gültig: der Port\.$/m);
+  assert.match((await wpa([...add, '--live', '--port', 'abc'])).err, /^Nicht gültig: der Port\.$/m);
   assert.match((await wpa(['site', 'list'])).out, /Noch keine Seite/);
   const id = name.toLowerCase().replace('ü', 'ue').replaceAll(' ', '-');
   assert.equal(await keyring.get(id), null, 'a wrong password does not stay');
@@ -85,16 +89,18 @@ test('connects a site with a password on the command line', async (t) => {
 });
 
 test('an agent installs a plugin and uploads a picture', async (t) => {
-  const { wpa, home, service } = startProgram(t);
-  const add = await wpa(['site', 'add', 'test-2', '--host', host.host, '--port', String(host.port), '--user', host.user, '--key', host.keyFile, '--container', host.container, '--test'], 'j\n');
-  assert.equal(add.code, 0, add.err);
-  const pw = await wpa(['site', 'add', 'test-3', '--host', direct.host, '--port', String(direct.port), '--user', direct.user, '--password'], `j\nj\n${direct.password}\n`);
-  assert.equal(pw.code, 0, pw.err);
+  const { wpa, person, home, service } = startProgram(t);
+  const add = await person(['site', 'add', 'test-2', '--host', host.host, '--port', String(host.port), '--user', host.user, '--key', host.keyFile, '--container', host.container, '--test']);
+  assert.equal(add.code, 0, add.out);
+  const pw = await person(['site', 'add', 'test-3', '--host', direct.host, '--port', String(direct.port), '--user', direct.user, '--password'], direct.password);
+  assert.equal(pw.code, 0, pw.out);
+  assert.match(pw.out, /Ist das eine Testseite.*Agenten dürfen Änderungen machen/s);
+  assert.ok(!pw.out.includes(direct.password));
   t.after(() => keyring.delete('test-3'));
   const folder = path.join(home, 'Bilder');
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, 'Sommerfest.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
-  assert.equal((await wpa(['folder', 'add', folder])).code, 0);
+  assert.equal((await person(['folder', 'add', folder])).code, 0);
 
   assert.equal(await service(), null);
   const { entry, client, call } = await startAgent(t, (await wpa(['mcp-config'])).out);

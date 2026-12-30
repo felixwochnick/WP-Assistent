@@ -10,8 +10,9 @@ Alle gängigen Agenten, neues Aussehen.
 - Verlauf je Seite: was ein Agent getan hat, mit dem Stand davor zum Zurückspielen
 - Das Protokoll nennt den Agenten.
 - Neue Befehle `wp-assistant agent list|connect|disconnect`
-- **Geändert:** Auf der Befehlszeile bestätigt bei Live-Seiten jetzt ein Mensch im Terminal, wenn Änderungen erlaubt, die
-  Seite als Test eingeordnet oder eine Sicherung zurückgespielt wird. In Skripten geht das nicht mehr.
+- **Geändert:** Auf der Befehlszeile bestätigt jetzt ein Mensch im Terminal: eine Seite als Test verbinden oder einordnen,
+  Änderungen an einer Live-Seite erlauben, ihre Sicherungen zurückspielen oder löschen, einen Ordner freigeben und einen
+  neuen Fingerabdruck. In Skripten geht das nicht mehr.
 - „Echte Seite“ heißt jetzt „Live“.
 
 Verbundene Seiten, Ordner und Sicherungen aus 0.1.0 bleiben. Liegt die App danach an einem anderen Ort, zum Beispiel weil

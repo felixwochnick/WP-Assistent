@@ -10,13 +10,13 @@ const MEDIA = [
 ]
 
 const AGENT_NOTES = [
-  { title: 'Nur der eigene Eintrag', text: 'In den Dateien anderer Programme ändert die App nichts außer ihrem Eintrag. Die vorige Fassung bleibt als `.bak` daneben liegen.' },
+  { title: 'Nur der eigene Eintrag', text: 'In den Dateien anderer Programme ändert die App nichts außer ihrem Eintrag. Die vorige Fassung bleibt daneben liegen, mit der Endung `.wp-assistant.bak`.' },
   { title: 'Der Name im Protokoll', text: 'Das Protokoll nennt jeden Agenten so, wie er sich selbst vorstellt. Das ist eine Auskunft, kein Beweis.' },
   { title: 'Einschränkung bei ChatGPT', text: 'In der ChatGPT-App funktionieren lokale Werkzeuge laut Nutzerberichten nur unter „Work“ und in Codex, nicht im normalen Chat.' }
 ]
 
 const SAFETY = [
-  { title: 'Freigeben kannst nur du', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso wenn du die Seite als Test einordnest oder eine Sicherung zurückspielst. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug zum Freigeben bekommen Agenten nicht.' },
+  { title: 'Freigeben kannst nur du', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso für Testseiten, freigegebene Ordner und das Zurückspielen oder Löschen von Sicherungen. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug zum Freigeben bekommen Agenten nicht.' },
   { title: 'Ohne Sicherung keine Änderung', text: 'Vor jeder Änderung einer Live-Seite wird ihre Datenbank auf deinem Rechner gesichert. Klappt das nicht, passiert auf der Seite nichts. Die letzten zehn Sicherungen je Seite bleiben, die Zahl kannst du ändern. Spielst du eine zurück, wird der aktuelle Stand vorher auch gesichert.' },
   { title: 'Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Agent, Ergebnis und zugehöriger Sicherung. Abgelehnte Befehle stehen ebenfalls darin.' },
   { title: 'Passwort im Schlüsselbund', text: 'Ein SSH-Passwort liegt nur im Schlüsselbund deines Systems. Agenten, Protokoll und Konfiguration sehen es nie. Die Anmeldung mit SSH-Schlüssel geht genauso.' },
@@ -261,7 +261,7 @@ const STATUS = [
         <div class="max-w-[60ch] lg:pr-15">
           <h3>Ohne Fenster</h3>
           <p class="mt-1.5">
-            <RichText text="Alles geht auch auf der Befehlszeile, mit denselben Einstellungen. Ohne `--live` oder `--test` fragt das Programm nach der Umgebung." />
+            <RichText text="Alles geht auch auf der Befehlszeile, mit denselben Einstellungen. Ohne `--live` fragt das Programm, ob es eine Testseite ist." />
           </p>
         </div>
         <CodeBlock :code="COMMANDS" />

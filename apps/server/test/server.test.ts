@@ -133,3 +133,22 @@ test('the log names the agent that asked, as it introduced itself to mcp-stdio',
   }
   assert.deepEqual(assistant.journal.list().map((e) => e.agent), ['Claude Code', 'Ümlaut Agent', 'Codex']);
 });
+
+test('several agents behind one mcp-stdio do not get mixed up in the log', async (t) => {
+  const home = tempDir(t);
+  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
+  const assistant = new Assistant({ paths, askpass: ['false'] });
+  const service = await startService(paths, assistant);
+  t.after(() => service.stop());
+  const child = spawn(process.execPath, [new URL('../src/cli.js', import.meta.url).pathname, 'mcp-stdio'], { env: { WP_ASSISTANT_HOME: home, PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const agents = { 'codex-mcp-client': 'Codex', 'cursor-vscode': 'Cursor', 'claude-code': 'Claude Code', zed: 'Zed' };
+  let answers = 0;
+  const done = new Promise<void>((resolve) => child.stdout.on('data', (d) => (answers += String(d).split('\n').length - 1) >= 4 && resolve()));
+  Object.keys(agents).forEach((name, id) => {
+    const _meta = { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientInfo': { name, version: '1' }, 'io.modelcontextprotocol/clientCapabilities': {} };
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'wp_read', arguments: { site: name, args: ['plugin', 'list'] }, _meta } })}\n`);
+  });
+  await done;
+  child.kill();
+  assert.deepEqual(Object.fromEntries(assistant.journal.list().map((e) => [e.site, e.agent])), agents);
+});

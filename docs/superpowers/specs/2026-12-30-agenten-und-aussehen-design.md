@@ -74,10 +74,13 @@ normalen Chat (openai/codex#38162, offen).
 ## Freigabe durch einen Menschen
 
 Fast alle diese Agenten haben eine eigene Befehlszeile und könnten `wp-assistant site access … write` selbst aufrufen.
-Deshalb gilt für die Befehlszeile bei Live-Seiten:
+Deshalb gilt für die Befehlszeile:
 
-- Änderungen erlauben, als Test einordnen und eine Sicherung zurückspielen gehen nur mit einer Bestätigung in einem echten
-  Terminal, nicht über eine Pipe und nicht mit `--yes`.
+- Bei Live-Seiten gehen Änderungen erlauben, als Test einordnen, eine Sicherung zurückspielen und die Sicherungen löschen
+  nur mit einer Bestätigung in einem echten Terminal, nicht über eine Pipe und nicht mit `--yes`.
+- Das gilt auch, wenn eine Seite als Test verbunden wird. Sonst könnte ein Agent dieselbe Live-Seite ein zweites Mal als
+  Test verbinden. Als Live geht es ohne, dann ist sie nur lesbar.
+- Ebenso für die Freigabe eines Ordners und einen neuen Fingerabdruck des Servers.
 - In der Befehlszeile eines Agenten (erkennbar an Variablen wie `CLAUDECODE`, `CODEX_SANDBOX`, `CURSOR_AGENT`) werden sie
   abgelehnt.
 - In der App bleibt alles wie bisher.

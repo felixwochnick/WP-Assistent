@@ -1,22 +1,24 @@
 /**
  * Connects agents with this program, so that nobody has to edit configuration files.
  *
- * Only our entry is touched, the previous version of the file is kept as .bak, and a file that is not understood completely
- * is not written. Claude Code has its own command line for this (`claude mcp add|remove`, for the user); its file is only
- * read: the format is internal and a running Claude Code writes it as well.
+ * Only our entry is touched, the previous version of the file is kept next to it (BACKUP), and a file that is not
+ * understood completely is not written. Claude Code has its own command line for this (`claude mcp add|remove`, for the
+ * user); its file is only read: the format is internal and a running Claude Code writes it as well.
  *
  * All of them start `<launcher> mcp-stdio` themselves, so the window does not have to be open.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AGENTS, findCommand, type Agent, type Place } from './agents.js';
+import { AGENTS, findCommand, SYSTEM_FOLDERS, type Agent, type Place } from './agents.js';
 import { isObject, readEntry, writeEntry, type Entry } from './config-file.js';
 import { locations } from './environment.js';
 import { messageOf, UserError } from './errors.js';
 import { run } from './process.js';
 
 export const ENTRY = 'wp-assistant';
+/** Added to the name of the file. A name of our own: people make a .bak themselves. */
+const BACKUP = '.wp-assistant.bak';
 
 /** off: no entry · connected: leads to this program · outdated: leads to it in another place · other: to something else */
 export type ClientState = 'off' | 'connected' | 'outdated' | 'other' | 'error';
@@ -42,6 +44,7 @@ export interface ClientsContext {
   home?: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
+  system?: readonly string[];
 }
 
 /** How the program is reached and whether it is switched on: replaced as a whole. Other settings of the person stay. */
@@ -51,7 +54,7 @@ export class Clients {
   private readonly place: Place;
 
   constructor(private readonly ctx: ClientsContext) {
-    this.place = { home: ctx.home ?? os.homedir(), env: ctx.env ?? process.env, platform: ctx.platform ?? process.platform };
+    this.place = { home: ctx.home ?? os.homedir(), env: ctx.env ?? process.env, platform: ctx.platform ?? process.platform, system: ctx.system ?? SYSTEM_FOLDERS };
   }
 
   /** The command that agents start. */
@@ -75,15 +78,19 @@ export class Clients {
     return { id, name, uses, next, installed: a.found(this.place), file, ...this.state(a, file) };
   }
 
-  private read(a: Agent, file: string): { text: string; entry: unknown } {
-    let text = '';
+  /** `mark`: the byte order mark some editors put in front, it has to stay. */
+  private read(a: Agent, file: string): { mark: string; text: string; entry: unknown } {
+    let bytes = Buffer.alloc(0);
     try {
-      text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+      bytes = fs.readFileSync(file);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new UserError(`Die Konfiguration ist nicht lesbar (${file}): ${messageOf(err)}`);
     }
     try {
-      return { text, entry: readEntry(text, a.format, [...a.servers, ENTRY]) };
+      const all = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); // other encodings would be damaged
+      const mark = all.startsWith('\uFEFF') ? '\uFEFF' : '';
+      const text = all.slice(mark.length);
+      return { mark, text, entry: readEntry(text, a.format, [...a.servers, ENTRY]) };
     } catch {
       throw notUnderstood(a, file);
     }
@@ -135,7 +142,7 @@ export class Clients {
     const agent = this.agent(id);
     const now = this.look(agent);
     if (now.state === 'error') throw new UserError(now.detail!);
-    if (now.state === 'off') return;
+    if (this.read(agent, now.file).entry === undefined) return; // "off" can also be an entry that is switched off
     if (now.state === 'other') throw new UserError(`„${ENTRY}“ führt in ${now.name} zu einem anderen Programm (${now.detail}) und wird nicht entfernt.`);
     if (agent.ownCommand) await this.claude(['mcp', 'remove', '--scope', 'user', ENTRY]);
     else this.edit(agent, now.file, () => undefined);
@@ -164,14 +171,14 @@ export class Clients {
   }
 
   private edit(a: Agent, file: string, change: (old: unknown) => Entry | undefined): void {
-    const { text, entry } = this.read(a, file);
+    const { mark, text, entry } = this.read(a, file);
     let result: string;
     try {
       result = writeEntry(text, a.format, [...a.servers, ENTRY], change(entry));
     } catch {
       throw notUnderstood(a, file);
     }
-    replaceFile(file, result);
+    replaceFile(file, mark + result);
   }
 }
 
@@ -186,18 +193,28 @@ function commandOf(entry: unknown): string[] {
   return [command, args].flat().filter((p): p is string => typeof p === 'string');
 }
 
-/** Keeps the previous version as .bak and replaces the file in one step. A symbolic link stays one. */
+/** Keeps the previous version and replaces the file in one step. A symbolic link stays one. */
 function replaceFile(file: string, text: string): void {
+  const write = (to: string, content: string | Buffer, mode: number) => {
+    const temp = `${to}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(temp, content, { mode: 0o600 });
+      fs.chmodSync(temp, mode); // not limited by the umask
+      fs.renameSync(temp, to);
+    } finally {
+      fs.rmSync(temp, { force: true });
+    }
+  };
   try {
-    const target = fs.existsSync(file) ? fs.realpathSync(file) : file;
+    const link = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink();
+    if (link && !fs.existsSync(file)) throw new Error(`Die Datei ist eine Verknüpfung, ihr Ziel fehlt: ${fs.readlinkSync(file)}`);
+    const target = link ? fs.realpathSync(file) : file;
     let mode = 0o600;
     if (fs.existsSync(target)) {
       mode = fs.statSync(target).mode & 0o777;
-      fs.copyFileSync(target, `${target}.bak`);
+      write(`${target}${BACKUP}`, fs.readFileSync(target), mode);
     } else fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
-    const temp = `${target}.${process.pid}.tmp`;
-    fs.writeFileSync(temp, text, { mode });
-    fs.renameSync(temp, target);
+    write(target, text, mode);
   } catch (err) {
     throw new UserError(`Die Konfiguration konnte nicht gespeichert werden (${file}): ${messageOf(err)}`);
   }

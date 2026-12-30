@@ -2,6 +2,7 @@
  * `wp-assistant mcp-stdio`: what agents start. It passes every tool call on to the local service and starts the
  * service when it is not running. Standard output carries MCP messages only.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawn } from 'node:child_process';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { CLIENT_INFO_META_KEY, McpServer, type CallToolResult, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
@@ -53,8 +54,8 @@ class Connection {
   private client: Promise<Client> | undefined;
   /** The service the client is connected to; every start of the service has its own token. */
   private token = '';
-  /** Who started this program, known from its first message on. */
-  agent: string | undefined;
+  /** Who makes the current call. Several agents can share one connection when a gateway stands in between. */
+  private readonly agent = new AsyncLocalStorage<string | undefined>();
 
   constructor(private readonly paths: Paths, private readonly start: readonly string[]) {}
 
@@ -71,19 +72,20 @@ class Connection {
     const client = new Client({ name: 'wp-assistant-stdio', version: VERSION });
     const withAgent = (url: string | URL, init?: RequestInit) => {
       const headers = new Headers(init?.headers);
-      if (this.agent) headers.set(AGENT_HEADER, encodeURIComponent(this.agent));
+      const agent = this.agent.getStore();
+      if (agent) headers.set(AGENT_HEADER, encodeURIComponent(agent));
       return fetch(url, { ...init, headers });
     };
     await client.connect(new StreamableHTTPClientTransport(new URL(`${service.url}/mcp`), { requestInit: { headers: { authorization: `Bearer ${service.token}` } }, fetch: withAgent }));
     return client;
   }
 
-  async call(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+  async call(name: string, args: Record<string, unknown>, agent: string | undefined): Promise<CallToolResult> {
     // Checked before the call: after a failed call nobody knows whether the change was made, so it is never repeated.
     if ((await findService(this.paths))?.token !== this.token) this.client = undefined;
     const client = await this.get();
     try {
-      return (await client.callTool({ name, arguments: args }, { timeout: CALL_SECONDS * 1000 })) as CallToolResult;
+      return (await this.agent.run(agent, () => client.callTool({ name, arguments: args }, { timeout: CALL_SECONDS * 1000 }))) as CallToolResult;
     } catch (err) {
       this.client = undefined;
       throw err;
@@ -106,9 +108,9 @@ export async function runStdio(paths: Paths, start: readonly string[]): Promise<
           async (args: Record<string, unknown>, ctx) => {
             // Newer agents say who they are in every request, older ones once at the beginning.
             const envelope = ctx.mcpReq.envelope as Record<string, { name?: string } | undefined> | undefined;
-            connection.agent = agentName((envelope?.[CLIENT_INFO_META_KEY] ?? server.server.getClientVersion())?.name);
+            const agent = agentName((envelope?.[CLIENT_INFO_META_KEY] ?? server.server.getClientVersion())?.name);
             try {
-              return await connection.call(t.name, args);
+              return await connection.call(t.name, args, agent);
             } catch (err) {
               return { content: [{ type: 'text', text: `WP-Assistent did not answer (${messageOf(err)}). Check with wp_read whether a change was made before you repeat it.` }], isError: true };
             }

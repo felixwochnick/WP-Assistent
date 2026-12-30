@@ -173,11 +173,15 @@ function header(line: string): string[] | null {
   }
 }
 
-/** Takes out our table with its sub tables and puts the new one where it stood, otherwise at the end. */
+/**
+ * Takes out our table with its sub tables and puts the new one where it stood, otherwise at the end. A table ends with its
+ * last value: comments below it are not ours, for example a table that somebody has switched off that way.
+ */
 function editToml(text: string, path: readonly string[], entry: Entry | undefined): string {
   const eol = lineEnd(text);
   const table = entry ? stringifyToml(path.reduceRight<Entry>((value, name) => ({ [name]: value }), entry)).trim().replaceAll('\n', eol) + eol : '';
   const lines = text.split(/(?<=\n)/);
+  const blank = (line: string) => !line.trim();
   const headers: { line: number; ours: boolean }[] = [];
   let quotes: string | null = null; // inside a string over several lines
   lines.forEach((line, i) => {
@@ -193,14 +197,19 @@ function editToml(text: string, path: readonly string[], entry: Entry | undefine
   headers.forEach(({ line, ours }, i) => {
     if (!ours) return;
     let to = headers[i + 1]?.line ?? lines.length;
-    while (to < lines.length && /^\s*#/.test(lines[to - 1]!)) to--; // comments above the next table belong to it
+    while (/^\s*(#|$)/.test(lines[to - 1]!)) to--;
     parts.push(...lines.slice(from, line));
-    if (!placed && table) parts.push(table, ...(to < lines.length ? [eol] : []));
+    if (!placed && table) parts.push(table);
+    else if (blank(parts.at(-1) ?? '') && blank(lines[to] ?? '')) {
+      // Of the two empty lines around it only one stays, at the end of the file none.
+      if (to < lines.length) to++;
+      else parts.pop();
+    }
     placed = true;
     from = to;
   });
   parts.push(...lines.slice(from));
   const result = parts.join('');
-  if (placed) return !entry && from === lines.length ? result.replace(/(?<=\n)\r?\n$/, '') : result;
+  if (placed) return result;
   return result ? `${result}${result.endsWith('\n') ? '' : eol}${eol}${table}` : table;
 }
