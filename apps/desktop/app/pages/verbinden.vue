@@ -56,7 +56,8 @@ async function login() {
   const { id, fingerprint } = scan.value!
   const ok = await run('login', async () => {
     found.value = await ask('connect-login', { id, fingerprint, ...(form.auth === 'password' ? { password: form.password } : {}) })
-    place.container = undefined
+    // Containers are there as well: chosen for the person only when WordPress was found directly on the server
+    place.where = found.value.installations.length || !found.value.containers.length ? HOST : undefined
     take(found.value)
     step.value = 'wordpress'
   })
@@ -68,9 +69,10 @@ async function login() {
 
 // ---------------------------------------------------------------------------------------------- 3. WordPress
 const OTHER = 'other'
-const place = reactive({ container: undefined as string | undefined, folders: [] as string[], folder: undefined as string | undefined, other: '', command: '', noCommand: false })
+/** Not in a container; no container can have this name. */
+const HOST = '/'
+const place = reactive({ where: undefined as string | undefined, folders: [] as string[], folder: undefined as string | undefined, other: '', command: '', noCommand: false })
 const kind = ref<Site['kind']>()
-const inContainers = computed(() => !!found.value?.containers.length && !found.value.installations.length)
 
 function take(from: Pick<ActionOutput<'connect-look'>, 'installations' | 'wp'>) {
   place.folders = from.installations.map(i => i.path)
@@ -78,11 +80,11 @@ function take(from: Pick<ActionOutput<'connect-look'>, 'installations' | 'wp'>) 
   place.command = from.wp[0] ?? ''
   place.noCommand = !place.command
 }
-const docker = computed(() => (place.container && found.value?.docker[0] ? { command: found.value.docker[0], container: place.container } : undefined))
-const openContainer = (name: string) => run('look', async () => {
-  place.container = undefined
-  take(await ask('connect-look', { id: scan.value!.id, docker: { command: found.value!.docker[0]!, container: name } }))
-  place.container = name
+const docker = computed(() => (place.where && place.where !== HOST ? { command: found.value!.docker[0]!, container: place.where } : undefined))
+const lookIn = (where: string) => run('look', async () => {
+  place.where = undefined
+  take(where === HOST ? found.value! : await ask('connect-look', { id: scan.value!.id, docker: { command: found.value!.docker[0]!, container: where } }))
+  place.where = where
 })
 const folder = computed(() => (place.folder === OTHER ? place.other.trim() : place.folder ?? ''))
 const KINDS = [
@@ -179,16 +181,16 @@ onBeforeUnmount(() => {
           <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
 
           <URadioGroup
-            v-if="inContainers"
-            :model-value="place.container"
-            legend="In welchem Container läuft WordPress?"
-            :items="found.containers.map(c => ({ value: c.name, label: c.name, description: c.image }))"
+            v-if="found.containers.length"
+            :model-value="place.where"
+            legend="Wo läuft WordPress?"
+            :items="[{ value: HOST, label: 'Direkt auf dem Server' }, ...found.containers.map(c => ({ value: c.name, label: `Im Container ${c.name}`, description: c.image }))]"
             :disabled="!!busy"
             color="neutral"
-            @update:model-value="name => openContainer(String(name))"
+            @update:model-value="where => lookIn(String(where))"
           />
 
-          <template v-if="!inContainers || place.container">
+          <template v-if="place.where">
             <p v-if="!place.folders.length">
               WordPress wurde nicht gefunden. In welchem Ordner liegt es auf dem Server?
             </p>

@@ -125,6 +125,29 @@ describe('using it', { concurrency: 4 }, () => {
     await page.context().close();
   });
 
+  test('WordPress directly on the server and in a container: the person chooses', async () => {
+    const page = await win.page({ route: '/verbinden' });
+    await connect(page, { host: 'beides.example.org' });
+    await button(page, 'Ja, das ist mein Server').click();
+    const [direct, inside] = [page.getByRole('radio', { name: 'Direkt auf dem Server' }), page.getByRole('radio', { name: 'Im Container wordpress' })];
+    await direct.waitFor();
+    assert.equal(await direct.isChecked(), true);
+    const folder = (name) => page.getByRole('radio', { name, exact: true });
+    await becomes(() => folder('/var/www/alt').isChecked(), true);
+    await inspect(page, 'where');
+    await inside.click();
+    await becomes(() => folder('/var/www/html').isChecked().catch(() => false), true);
+    await direct.click();
+    await becomes(() => folder('/var/www/alt').isChecked().catch(() => false), true);
+    await inside.click();
+    await page.getByRole('radio', { name: 'Testseite' }).click();
+    await button(page, 'Seite verbinden').click();
+    await heading(page, 'Neue Seite');
+    await page.getByRole('tab', { name: 'Verbindung' }).click();
+    await see(page, '/var/www/html');
+    await page.context().close();
+  });
+
   test('asks for the folder when WordPress is not found', async () => {
     const page = await win.page({ route: '/verbinden' });
     await connect(page, { host: 'leer.example.org' });
@@ -256,6 +279,168 @@ describe('using it', { concurrency: 4 }, () => {
     await button(page, 'Neu starten').click();
     await page.getByRole('main').getByRole('link', { name: 'Testseite' }).waitFor();
     await see(page, 'Bereit für Claude');
+    await page.context().close();
+  });
+});
+
+describe('when something goes wrong or takes long', { concurrency: 4 }, () => {
+  const siteOf = (id) => ({ id, name: `Seite ${id}`, kind: 'live', access: 'read', ssh: { host: 'ssh.example.org', user: 'web', auth: 'password' }, wp: { path: '/srv/www', command: ['wp'] } });
+  const CHECK = { version: '7.2', wpCli: '2.13.0', url: 'https://example.org', title: 'x', updates: { core: 0, plugins: 0, themes: 0 } };
+  const refused = () => { throw Object.assign(new Error('Der Server hat das Passwort abgelehnt.'), { problem: 'login' }); };
+  const STATUS = { state: 'running', url: null, code: null, message: null };
+
+  /** A window whose service answers as the test says; `asked()` counts the requests. */
+  async function served({ route = '/', sites = ['a'], status = () => STATUS, ...answers } = {}) {
+    const requests = [];
+    const api = {
+      'state': () => ({ version: '0.0.0', sites: sites.map(siteOf), mediaFolders: [], keepBackups: 10, autostart: false, service: { running: true, background: false }, folders: { config: '/c', backups: '/b' } }),
+      'clients': () => ({ clients: [], stdio: ['/app', 'mcp-stdio'] }), 'folders': () => [], 'backups': () => [], 'journal': () => [],
+      'site-check': () => CHECK, 'site-extensions': () => ({ plugins: [], themes: [] }), 'site-password': () => {}, ...answers,
+    };
+    const commands = { 'plugin:event|listen': () => 1, 'server_status': () => status(opened), 'app_info': () => ({ version: '0.0.0', log_dir: null, tray: true }) };
+    const opened = win.page({
+      route,
+      invoke: async (command, { action, input }) => {
+        if (command !== 'api') return commands[command]();
+        requests.push(input?.site ? `${action} ${input.site}` : action);
+        try {
+          return { ok: true, value: (await api[action](input)) ?? null };
+        } catch (err) {
+          return { ok: false, error: err.message, ...(err.problem ? { problem: err.problem } : {}) };
+        }
+      },
+    });
+    return { page: await opened, asked: (name) => requests.filter((r) => r === name).length };
+  }
+  const goTo = (page, area) => page.getByRole('navigation', { name: 'Bereiche' }).getByRole('link', { name: area }).click();
+  const DOWN = 'WP-Assistent kommt gerade nicht auf diese Seite';
+
+  test('a password that has stopped working is one failed login, however often the page is opened', async () => {
+    const { page, asked } = await served({ route: '/seiten/a', 'site-extensions': refused });
+    await see(page, DOWN);
+    for (let i = 0; i < 2; i++) {
+      await goTo(page, 'Medien');
+      await heading(page, 'Medien');
+      await goTo(page, 'Seiten');
+      await page.getByRole('main').getByRole('link', { name: 'Seite a' }).click();
+      await see(page, DOWN);
+    }
+    assert.deepEqual([asked('site-check a'), asked('site-extensions a')], [1, 1]);
+    await button(page, 'Passwort ändern').click();
+    await page.getByRole('dialog', { name: 'Passwort ändern' }).waitFor();
+    await page.context().close();
+  });
+
+  test('a new password is tried after the check that is running, and nothing else at the same time', async () => {
+    const [first, second] = [Promise.withResolvers(), Promise.withResolvers()];
+    const checks = [() => first.promise.then(refused), () => second.promise.then(() => CHECK)];
+    const { page, asked } = await served({ route: '/seiten/a?bereich=verbindung', 'site-check': () => checks.shift()() });
+    await button(page, 'Passwort ändern').click();
+    await page.getByLabel('Neues Passwort').fill('neu');
+    await button(page, 'Speichern').click();
+    await see(page, 'Das Passwort liegt im Schlüsselbund');
+    assert.equal(asked('site-check a'), 1);
+    first.resolve();
+    await becomes(() => asked('site-check a'), 2, 'checked again with the new password');
+    await page.getByRole('tab', { name: 'Plugins und Themes' }).click();
+    assert.equal(asked('site-extensions a'), 0);
+    second.resolve();
+    await becomes(() => asked('site-extensions a'), 1);
+    await see(page, 'WordPress 7.2');
+    await page.context().close();
+  });
+
+  test('plugins are not asked for while a known site is being checked again', async () => {
+    const again = Promise.withResolvers();
+    const checks = [() => CHECK, () => again.promise.then(() => CHECK)];
+    const { page, asked } = await served({ route: '/seiten/a?bereich=verbindung', 'site-check': () => checks.shift()() });
+    await see(page, 'WordPress 7.2');
+    await button(page, 'Neu prüfen').click();
+    await becomes(() => asked('site-check a'), 2);
+    await page.getByRole('tab', { name: 'Plugins und Themes' }).click();
+    await see(page, 'Wird geladen …');
+    assert.equal(asked('site-extensions a'), 0);
+    again.resolve();
+    await becomes(() => asked('site-extensions a'), 1);
+    await page.context().close();
+  });
+
+  test('every site is checked once at the start, also when one of them is open', async () => {
+    const sites = [...'abcdefg'];
+    const { page, asked } = await served({ route: '/seiten/a', sites, 'site-check': ({ site }) => new Promise((r) => setTimeout(() => r(CHECK), 'abc'.includes(site) ? 600 : 50)) });
+    await becomes(() => sites.every((s) => asked(`site-check ${s}`) > 0), true);
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.deepEqual(sites.map((s) => asked(`site-check ${s}`)), sites.map(() => 1));
+    await page.context().close();
+  });
+
+  test('news about the service win over an older answer', async () => {
+    const { page } = await served({
+      status: async (opened) => {
+        await (await opened).evaluate((status) => window.sendEvent(status), STATUS);
+        return { ...STATUS, state: 'starting' };
+      },
+    });
+    await see(page, 'Bereit für Claude');
+    await page.getByRole('main').getByRole('link', { name: 'Seite a' }).waitFor();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await page.getByRole('status').first().textContent(), 'Bereit für Claude');
+    await page.context().close();
+  });
+
+  test('a password that was typed and not saved is forgotten', async () => {
+    const { page } = await served({ route: '/seiten/a?bereich=verbindung' });
+    for (const typed of ['geheim', '']) {
+      await button(page, 'Passwort ändern').click();
+      const field = page.getByLabel('Neues Passwort');
+      if (typed) await field.fill(typed);
+      else assert.equal(await field.inputValue(), '');
+      await button(page, 'Abbrechen').click();
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+    }
+    await page.context().close();
+  });
+
+  test('when putting back fails, the state before is in the list', async () => {
+    const backup = (minute) => ({ id: `20261230-08${minute}00-120`, site: 'a', createdAt: `2026-12-30T08:${minute}:00.120Z`, bytes: 5000 });
+    const backups = [backup(10)];
+    const { page } = await served({
+      'route': '/seiten/a?bereich=sicherungen', 'backups': () => backups,
+      'backup-restore': () => {
+        backups.unshift(backup(20));
+        throw new Error('Das Zurückspielen ist fehlgeschlagen.');
+      },
+    });
+    await page.getByRole('button', { name: /^Sicherung von .* zurückspielen$/ }).click();
+    await button(page, 'Zurückspielen').click();
+    await see(page, 'Das Zurückspielen ist fehlgeschlagen.');
+    await button(page, 'Abbrechen').click();
+    await becomes(() => page.getByRole('button', { name: /^Sicherung von .* zurückspielen$/ }).count(), 2);
+    await page.context().close();
+  });
+
+  test('when Claude cannot be connected, the page shows what is there now', async () => {
+    const code = { id: 'claude-code', name: 'Claude Code', installed: true, state: 'outdated', detail: '/alt', file: '/x' };
+    const { page } = await served({
+      'route': '/claude', 'clients': () => ({ clients: [code], stdio: ['/app', 'mcp-stdio'] }),
+      'client-connect': () => {
+        code.state = 'off';
+        throw new Error('Der bisherige Eintrag ist schon entfernt.');
+      },
+    });
+    await button(page, 'Erneuern').click();
+    await see(page, 'Der bisherige Eintrag ist schon entfernt.');
+    await see(page, 'Nicht verbunden');
+    await button(page, 'Verbinden').waitFor();
+    await page.context().close();
+  });
+
+  test('the log tells what was refused from what went wrong', async () => {
+    const entry = (more) => ({ time: new Date().toISOString(), site: 'a', action: 'wp_write', args: ['plugin', 'list'], ms: 3, ok: false, error: 'x', ...more });
+    const { page } = await served({ route: '/protokoll', journal: () => [entry({ refused: true }), entry({}), entry({ ok: true, error: undefined })] });
+    const entries = page.getByRole('main').locator('ol > li');
+    await entries.nth(2).waitFor();
+    assert.deepEqual(await entries.locator('p:first-child .font-semibold').allTextContents(), ['Abgelehnt', 'Fehlgeschlagen', 'Geändert']);
     await page.context().close();
   });
 });

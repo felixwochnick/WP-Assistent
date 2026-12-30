@@ -8,6 +8,12 @@ export interface Connection {
   problem?: SshProblem
 }
 
+/** What a failed request says about the connection. */
+export const brokenConnection = (err: unknown): Connection => ({ loading: false, error: errorText(err), ...(err instanceof ServiceError && err.problem ? { problem: err.problem } : {}) })
+
+/** The last check of every site; never rejects. */
+const checks = new Map<string, Promise<void>>()
+
 /** Shared state of the window. `start()` runs once (app.vue); pages read the refs. */
 export function useAssistant() {
   const server = useState<ServerStatus>('server', () => ({ state: 'starting', url: null, code: null, message: null }))
@@ -40,38 +46,52 @@ export function useAssistant() {
     }
   }
 
-  async function checkSite(id: string) {
-    if (connections.value[id]?.loading) return
-    const known = connections.value[id]?.check
-    connections.value[id] = { loading: true, ...(known ? { check: known } : {}) }
-    try {
-      connections.value[id] = { loading: false, check: await ask('site-check', { site: id }) }
-    } catch (err) {
-      connections.value[id] = { loading: false, error: errorText(err), ...(err instanceof ServiceError && err.problem ? { problem: err.problem } : {}) }
+  /** While a check is running this waits for its end and checks again: that one may have begun with the old password. */
+  function checkSite(id: string): Promise<void> {
+    const check = async (before?: Promise<void>) => {
+      if (before) await before
+      const known = connections.value[id]?.check
+      connections.value[id] = { loading: true, ...(known ? { check: known } : {}) }
+      try {
+        connections.value[id] = { loading: false, check: await ask('site-check', { site: id }) }
+      } catch (err) {
+        connections.value[id] = brokenConnection(err)
+      }
     }
+    const mine = check(checks.get(id)).finally(() => {
+      if (checks.get(id) === mine) checks.delete(id)
+    })
+    checks.set(id, mine)
+    return mine
   }
 
   /** Every site once per session. Never again by itself: with a wrong password every look is a failed login at the hoster. */
   async function checkNewSites() {
-    const waiting = sites.value.filter(s => !connections.value[s.id]).map(s => s.id)
+    const waiting = sites.value.map(s => s.id)
     await Promise.all([1, 2, 3].map(async () => {
-      for (let id = waiting.shift(); id; id = waiting.shift()) await checkSite(id)
+      for (let id = waiting.shift(); id; id = waiting.shift()) {
+        if (!connections.value[id]) await checkSite(id) // asked only now: another page may have begun meanwhile
+      }
     }))
   }
 
   async function start() {
-    const begin = async () => {
+    const now = async (status: ServerStatus) => {
+      const before = running.value
+      server.value = status
+      if (!running.value || before) return
       await Promise.all([refresh(), refreshClients()])
       void checkNewSites()
     }
-    // Listen first, then read the current state: an event in between would otherwise be lost.
+    // Listen first, then ask for the current state: a change in between would otherwise be lost. It is newer than the answer.
+    let changed = false
     await onServerStatus((status) => {
-      const before = running.value
-      server.value = status
-      if (running.value && !before) void begin()
+      changed = true
+      void now(status)
     })
-    ;[info.value, server.value] = await Promise.all([call('app_info'), call('server_status')])
-    if (running.value) await begin()
+    const [app, status] = await Promise.all([call('app_info'), call('server_status')])
+    info.value = app
+    if (!changed) await now(status)
     // The command line changes the same configuration.
     setInterval(() => {
       if (document.visibilityState === 'visible') void refresh()

@@ -103,7 +103,7 @@ test('a live site: connected, looked at, changed by Claude and put back, all in 
   await goTo('Protokoll');
   const entries = main.locator('ol > li');
   await entries.filter({ hasText: 'Hochgeladen' }).waitFor();
-  assert.deepEqual(await entries.locator('p:first-child .font-semibold').allTextContents(), ['Hochgeladen', 'Geändert', 'Nicht ausgeführt']);
+  assert.deepEqual(await entries.locator('p:first-child .font-semibold').allTextContents(), ['Hochgeladen', 'Geändert', 'Abgelehnt']);
   await see('Diese Seite steht auf „Nur lesen“.');
 
   // back to the state before both changes

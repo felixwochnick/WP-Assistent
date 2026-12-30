@@ -42,7 +42,10 @@ export async function openWindow() {
     check() {
       if (problems.length) throw new Error(problems.splice(0).join('\n'));
     },
-    /** invoke(command, args): answers instead of the Rust side of the app; without it the simulated backend does */
+    /**
+     * invoke(command, args): answers instead of the Rust side of the app; without it the simulated backend does.
+     * Events from there: page.evaluate(() => window.sendEvent(payload))
+     */
     async page({ scenario = 'ready', route = '/', width = 1040, height = 740, scale = 1, dark = false, invoke } = {}) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: dark ? 'dark' : 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce' });
       const page = await context.newPage();
@@ -53,7 +56,11 @@ export async function openWindow() {
       page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${where()}: ${m.text()}`); });
       if (invoke) {
         await page.exposeFunction('answerInvoke', invoke);
-        await page.addInitScript(() => { window.__TAURI_INTERNALS__ = { invoke: (command, args) => window.answerInvoke(command, args ?? {}), transformCallback: () => 0 }; });
+        await page.addInitScript(() => {
+          const listeners = [];
+          window.sendEvent = (payload) => listeners.forEach((listener) => listener({ payload }));
+          window.__TAURI_INTERNALS__ = { invoke: (command, args) => window.answerInvoke(command, args ?? {}), transformCallback: (listener) => listeners.push(listener) };
+        });
       }
       await page.goto(`${base}/?scenario=${scenario}#${route}`);
       return page;

@@ -4,7 +4,8 @@
  * without tray icons) | background (Claude started the service) | no-ai (Claude is not installed)
  *
  * Connecting: the server "aus.example.org" cannot be reached, the password "falsch" is refused, "docker.example.org" has
- * WordPress in a container, "leer.example.org" has none that can be found.
+ * WordPress in a container, "beides.example.org" has one in a container and one directly, "leer.example.org" has none that
+ * can be found.
  */
 import { version } from '../../package.json'
 import type { ActionInput, ActionName, ActionOutput } from '../../../server/src/api'
@@ -56,7 +57,7 @@ const backups: Record<string, Backup[]> = {
 const journal: JournalEntry[] = fresh
   ? []
   : [
-      { time: ago(4), site: 'blumenladen', action: 'wp_write', args: ['plugin', 'update', 'contact-form-7'], ok: false, ms: 3, error: 'Diese Seite steht auf „Nur lesen“.' },
+      { time: ago(4), site: 'blumenladen', action: 'wp_write', args: ['plugin', 'update', 'contact-form-7'], ok: false, refused: true, ms: 3, error: 'Diese Seite steht auf „Nur lesen“.' },
       { time: ago(5), site: 'blumenladen', action: 'wp_read', args: ['plugin', 'list', '--update=available'], ok: true, ms: 1820 },
       { time: ago(35), site: 'verein', action: 'upload_media', args: ['/home/eva/Bilder/Webseite/Sommerfest 2026.jpg', '--title=Sommerfest', '--featured_image', '--post_id=87'], ok: true, ms: 6400, backup: '20261230-091500-120' },
       { time: ago(36), site: 'verein', action: 'wp_write', args: ['post', 'create', '-', '--post_type=page', '--post_title=Sommerfest', '--post_status=draft', '--porcelain'], ok: true, ms: 4100, backup: '20261230-081500-120' },
@@ -127,7 +128,9 @@ const actions: Mock = {
     await wait(900)
     if (password === 'falsch') throw new ServiceError('Der Server hat das Passwort abgelehnt. Es wurde einmal versucht.', 'login')
     const { host } = drafts.get(id)!.ssh
-    if (host.startsWith('docker.')) return { wp: [], docker: ['/usr/bin/docker'], installations: [], containers: [{ name: 'wordpress', image: 'wordpress:7-apache' }, { name: 'mariadb', image: 'mariadb:lts' }] }
+    const containers = [{ name: 'wordpress', image: 'wordpress:7-apache' }, { name: 'mariadb', image: 'mariadb:lts' }]
+    if (host.startsWith('docker.')) return { wp: [], docker: ['/usr/bin/docker'], installations: [], containers }
+    if (host.startsWith('beides.')) return { wp: ['/usr/bin/wp'], docker: ['/usr/bin/docker'], installations: [{ path: '/var/www/alt', owner: 'www-data' }], containers }
     if (host.startsWith('leer.')) return { wp: ['/usr/bin/wp'], docker: [], installations: [], containers: [] }
     return { wp: ['/usr/bin/wp'], docker: [], installations: [{ path: '/homepages/12/htdocs/neu', owner: 'web123' }, { path: '/homepages/12/htdocs/alt', owner: 'web123' }], containers: [] }
   },

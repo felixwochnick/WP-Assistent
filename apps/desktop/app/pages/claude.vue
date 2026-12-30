@@ -20,9 +20,12 @@ function text(c: ClientStatus): string {
 }
 
 const change = (c: ClientStatus, connect: boolean) => attempt(c.id, async () => {
-  await ask(connect ? 'client-connect' : 'client-disconnect', { client: c.id })
-  changed.value = connect ? c.id : ''
-  await refreshClients()
+  try {
+    await ask(connect ? 'client-connect' : 'client-disconnect', { client: c.id })
+    changed.value = connect ? c.id : ''
+  } finally {
+    await refreshClients()
+  }
 }, connect ? `${c.name} ist verbunden` : `${c.name} ist getrennt`)
 
 const config = computed(() => JSON.stringify({ mcpServers: { 'wp-assistant': { command: clients.value?.stdio[0], args: clients.value?.stdio.slice(1) } } }, null, 2))

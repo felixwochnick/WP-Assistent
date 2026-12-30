@@ -42,11 +42,12 @@ async function loadExtensions() {
   try {
     extensions.value = await ask('site-extensions', { site: id.value })
   } catch (err) {
-    extensionsError.value = errorText(err)
+    if (err instanceof ServiceError && err.problem) connections.value[id.value] = brokenConnection(err)
+    else extensionsError.value = errorText(err)
   }
 }
 // Only after a check that went well: with a wrong password every further try is a failed login at the hoster.
-watch(() => [tab.value, !!connection.value?.check] as const, ([now, reachable]) => {
+watch(() => [tab.value, !!connection.value?.check && !connection.value.loading] as const, ([now, reachable]) => {
   if (now === 'erweiterungen' && reachable && !extensions.value) void loadExtensions()
 }, { immediate: true })
 const STATUS: Record<string, string> = { 'active': 'aktiv', 'inactive': 'nicht aktiv', 'must-use': 'immer aktiv', 'dropin': 'Systemdatei', 'parent': 'Grundlage des aktiven Themes', 'active-network': 'aktiv' }
@@ -65,8 +66,11 @@ watch(() => running.value && tab.value === 'sicherungen', (show) => { if (show) 
 const restoring = ref<Backup | null>(null)
 const restoreOpen = ref(false)
 const restore = () => attempt('restore', async () => {
-  await ask('backup-restore', { site: id.value, backup: restoring.value!.id })
-  await loadBackups()
+  try {
+    await ask('backup-restore', { site: id.value, backup: restoring.value!.id })
+  } finally {
+    await loadBackups() // also after a failure: the state before is a new backup
+  }
 }, 'Die Sicherung ist zurückgespielt')
 
 // ------------------------------------------------------------------------------------------------ connection
@@ -75,9 +79,9 @@ const otherServer = computed(() => connection.value?.problem === 'host-changed' 
 
 const passwordOpen = ref(false)
 const password = ref('')
+watch(passwordOpen, (open) => { if (!open) password.value = '' })
 const savePassword = () => attempt('password', async () => {
   await ask('site-password', { site: id.value, password: password.value })
-  password.value = ''
   void checkSite(id.value)
 }, 'Das Passwort liegt im Schlüsselbund')
 
