@@ -3,8 +3,13 @@
 ```sh
 pnpm wordpress:up      # startet alles und zeigt die Zugangsdaten
 pnpm wordpress:down    # entfernt alles wieder
-pnpm test:e2e          # startet, testet und räumt auf
+pnpm test:e2e          # startet, testet und räumt auf (läuft schon ein WordPress, nimmt es das und lässt es stehen)
+pnpm test:e2e ssh      # nur die Dateien, deren Name so anfängt
+pnpm test:e2e window   # das Fenster mit echtem Dienst, vorher: pnpm build:window
 ```
+
+Die Tests laufen mit eigenem Schlüsselbund und eigenem Benutzerordner. Deine Einstellungen und Passwörter bleiben unberührt.
+Die gepackte App prüft `dev/desktop/test.sh`.
 
 Drei Zugänge, wie es sie auch in echt gibt:
 
