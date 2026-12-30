@@ -1,34 +1,36 @@
 # WP-Assistent: Projektbeschreibung
 
 Stand: 2026-12-30. Status: freigegeben, mit den Änderungen vom selben Tag (Linux zuerst, SSH mit Passwort,
-Medien-Upload, GitHub Pages, Pre-Releases). „WP-Assistent“ (`wp-assistant`) ist ein Arbeitsname. „WordPress“ steht
+Medien-Upload, GitHub Pages, Pre-Releases; für 0.2.0: alle gängigen Agenten und ein neues Aussehen, siehe
+[Entwurf dazu](2026-12-30-agenten-und-aussehen-design.md)). „WP-Assistent“ (`wp-assistant`) ist ein Arbeitsname. „WordPress“ steht
 bewusst nicht im Namen, weil es eine geschützte Marke ist.
 
 ## Worum es geht
 
-Eine Desktop-App, mit der Claude WordPress-Seiten einrichtet und pflegt: Plugins, Themes, Einstellungen, Benutzer,
-Inhalte und Medien. Die App läuft auf dem eigenen Rechner, verbindet sich per SSH mit den Seiten und stellt sie Claude
-Desktop über MCP bereit.
+Eine Desktop-App, mit der KI-Agenten WordPress-Seiten einrichten und pflegen: Plugins, Themes, Einstellungen, Benutzer,
+Inhalte und Medien. Die App läuft auf dem eigenen Rechner, verbindet sich per SSH mit den Seiten und stellt sie Agenten wie
+Claude, ChatGPT, Codex oder Cursor über MCP bereit.
 
 Sie behandelt eigene Testinstanzen in Docker und fertig gehostete Seiten (z. B. bei IONOS) gleich. Was auf der Testseite
-klappt, läuft mit denselben Werkzeugen auf der echten Seite.
+klappt, läuft mit denselben Werkzeugen auf der Live-Seite.
 
-**Für wen:** zuerst für Felix. Versionen erscheinen früh als Pre-Release auf GitHub, beworben wird die App noch nicht.
+**Für wen:** Agenturen und andere Firmen, die Seiten für Kunden betreuen, und Selbstanwender mit Vorkenntnissen in
+WordPress. Versionen erscheinen früh als Pre-Release auf GitHub.
 
 ## Ziele
 
 - Eine Seite in wenigen Minuten verbinden, ohne Konfigurationsdateien zu bearbeiten.
-- Claude Desktop mit einem Klick anschließen.
+- Jeden gängigen Agenten mit einem Klick anschließen.
 - Volle Einrichtung per WP-CLI, auch Einstellungen fremder Plugins.
-- Claude lädt Medien hoch: Dateien vom eigenen Rechner und Ergebnisse anderer Dienste wie Higgsfield.
-- Bei echten Seiten schützt die App vor Fehlern: zuerst nur lesen, Sicherung vor jeder Änderung, Protokoll.
+- Agenten laden Medien hoch: Dateien vom eigenen Rechner und Ergebnisse anderer Dienste wie Higgsfield.
+- Bei Live-Seiten schützt die App vor Fehlern: zuerst nur lesen, Sicherung vor jeder Änderung, Protokoll.
 - Auf den Seiten muss kein zusätzliches Plugin laufen.
 
 ## Nicht in der ersten Version
 
-- Zugriff aus claude.ai im Browser oder vom Handy
+- Zugriff von Agenten im Browser oder vom Handy
 - Hoster ohne SSH
-- Eigener KI-Chat in der App, eigene Anbindung an Bilddienste (Claude bringt deren Links mit)
+- Eigener KI-Chat in der App, eigene Anbindung an Bilddienste (Agenten bringen deren Links mit)
 - Sicherung von Dateien, Umzug von Seiten zwischen Hostern
 - Kauf-Plugins als ZIP
 - Windows. Zuerst wird für **Linux** gebaut und getestet, danach für macOS auf Apple Silicon.
@@ -36,27 +38,28 @@ klappt, läuft mit denselben Werkzeugen auf der echten Seite.
 ## Was man sieht
 
 ```
-┌──────────────────┬──────────────────────────────────────────────────────┐
-│ WP-Assistent     │  Seiten                           [+ Seite verbinden]│
-│                  │                                                      │
-│ ▸ Seiten         │  test-1        Test    ● Verbunden   WordPress 7.2   │
-│   Medien         │                Änderungen erlaubt                    │
-│ Claude verbinden │  test-2        Test    ● Verbunden   WordPress 7.2   │
-│   Protokoll      │                Änderungen erlaubt                    │
-│   Einstellungen  │  Beispielseite Echt    ● Verbunden   3 Updates       │
-│                  │                Nur lesen                             │
-│ ● Läuft    0.1.0 │                                                      │
-└──────────────────┴──────────────────────────────────────────────────────┘
+┌────────────────┬──────────────────────────────────────────────────────────────────┐
+│ WP-Assistent   │ Seiten                                       [+ Seite verbinden] │
+│                │ [Seiten durchsuchen]  Alle 3  Live 2  Test 1  Mit Updates 1      │
+│ ▸ Seiten       │──────────────────────────────────────────────────────────────────│
+│   Medien       │ Seite            Umgebung  Zugriff             Updates  Zugriff  │
+│   Agenten      │ Bäckerei Sommer  Live      Nur lesen           Aktuell  Codex    │
+│   Protokoll    │ Hotel Seeblick   Live      Änderungen erlaubt  1        Claude   │
+│   Einstellungen│ Relaunch         Test      Änderungen erlaubt  Aktuell  Cursor   │
+│                │──────────────────────────────────────────────────────────────────│
+│ ● Bereit       │ Zuletzt ausgeführt                                               │
+│ 2 Agenten      │ 14:02  Claude Code  Hotel Seeblick  wp plugin update …           │
+└────────────────┴──────────────────────────────────────────────────────────────────┘
 ```
 
 | Bereich | Inhalt |
 |---------|--------|
-| **Seiten** | Liste mit Zustand, WordPress-Version und offenen Updates |
-| **Seite verbinden** | Assistent: SSH-Zugang mit Schlüssel oder Passwort angeben, Fingerabdruck des Servers bestätigen, WordPress und WP-CLI suchen, als Test oder Echt einordnen |
-| **Seite im Detail** | Plugins und Themes ansehen, Zugriff auf „Nur lesen“ oder „Änderungen erlaubt“ stellen, Sicherungen ansehen und zurückspielen |
-| **Medien** | Ordner auf dem Rechner freigeben, aus denen Claude Dateien hochladen darf |
-| **Claude verbinden** | Claude Desktop und Claude Code finden, verbinden, trennen |
-| **Protokoll** | Jeder Befehl mit Zeit, Seite, Ergebnis und zugehöriger Sicherung |
+| **Seiten** | Tabelle mit Umgebung, Zugriff, WordPress-Version, Updates, letzter Sicherung und letztem Zugriff, mit Suche und Filtern |
+| **Seite verbinden** | Assistent: SSH-Zugang mit Schlüssel oder Passwort angeben, Fingerabdruck des Servers bestätigen, WordPress und WP-CLI suchen, als Live oder Test einordnen |
+| **Seite im Detail** | Verlauf mit dem Stand vor jeder Änderung, Plugins und Themes ansehen, Zugriff auf „Nur lesen“ oder „Änderungen erlaubt“ stellen, Sicherungen ansehen und zurückspielen |
+| **Medien** | Ordner auf dem Rechner freigeben, aus denen Agenten Dateien hochladen dürfen |
+| **Agenten** | Agenten auf diesem Rechner finden, verbinden, trennen; Eintrag für jeden anderen mit MCP |
+| **Protokoll** | Jeder Befehl mit Zeit, Seite, Agent, Ergebnis und zugehöriger Sicherung |
 | **Einstellungen** | Autostart, Anzahl der Sicherungen, Zustand des lokalen Dienstes |
 
 Wie im Worksheet Assistant läuft die App nach dem Schließen des Fensters in der Menüleiste weiter. GNOME zeigt solche
@@ -90,13 +93,13 @@ docs/
 ### Zusammenspiel
 
 ```
-Claude Desktop ──stdio──► wp-assistant mcp-stdio ──► lokaler Dienst ◄──► App-Fenster
-                                                        │
-                                                        ├── ssh ► Mac Server ► docker exec ► wp …
-                                                        └── ssh ► IONOS ► wp …
+Agent ──stdio──► wp-assistant mcp-stdio ──► lokaler Dienst ◄──► App-Fenster
+                                               │
+                                               ├── ssh ► Mac Server ► docker exec ► wp …
+                                               └── ssh ► IONOS ► wp …
 ```
 
-- Claude Desktop startet `mcp-stdio` selbst. Läuft der Dienst noch nicht, wird er gestartet.
+- Der Agent startet `mcp-stdio` selbst. Läuft der Dienst noch nicht, wird er gestartet.
 - Der Dienst ist nur auf diesem Rechner erreichbar (`127.0.0.1`). Die Schnittstelle des Fensters ist mit einem Geheimnis
   geschützt, das die App bei jedem Start neu erzeugt. Auch `mcp-stdio` weist sich gegenüber dem Dienst aus.
 
@@ -106,7 +109,7 @@ Claude Desktop ──stdio──► wp-assistant mcp-stdio ──► lokaler Die
 - **Anmeldung mit Schlüssel oder mit Passwort.** Das Passwort gibt man einmal beim Verbinden ein. Es liegt nur im
   Schlüsselbund des Systems (Linux: Secret Service, z. B. GNOME-Schlüsselbund; später macOS: Schlüsselbund). `ssh` holt es
   bei der Anmeldung über ein Hilfsprogramm der App (`SSH_ASKPASS`). Es steht nie in der Konfiguration, im Protokoll, in
-  einer Befehlszeile oder in einer Antwort an Claude.
+  einer Befehlszeile oder in einer Antwort an einen Agenten.
 - Das Hilfsprogramm antwortet nur auf die Passwortfrage genau des Servers, zu dem das Passwort gehört. Pro Verbindung
   gibt es einen Versuch, damit ein falsches Passwort nicht zur Sperre beim Hoster führt. Danach beendet das
   Hilfsprogramm `ssh`, das sonst mit leerer Antwort und dem nächsten Verfahren weitermachen würde.
@@ -118,7 +121,7 @@ Claude Desktop ──stdio──► wp-assistant mcp-stdio ──► lokaler Die
 *Verworfen:* eine SSH-Bibliothek im Dienst (`ssh2`). Sie könnte Passwörter direkt, aber `~/.ssh/config`, Agent und
 `known_hosts` müssten nachgebaut werden, und das Passwort läge im Dienst.
 
-## Werkzeuge für Claude
+## Werkzeuge für Agenten
 
 | Werkzeug | Zweck |
 |----------|-------|
@@ -128,14 +131,14 @@ Claude Desktop ──stdio──► wp-assistant mcp-stdio ──► lokaler Die
 | `list_media_files` | Dateien in den freigegebenen Ordnern auf dem Rechner |
 | `upload_media` | Eine lokale Datei oder einen https-Link in die Mediathek laden, mit Titel, Alt-Text, Bildunterschrift, auf Wunsch als Beitragsbild |
 
-Lesen und Ändern sind getrennt, damit man in Claude Desktop Lesen dauerhaft erlauben und Änderungen einzeln bestätigen
+Lesen und Ändern sind getrennt, damit man im Agenten Lesen dauerhaft erlauben und Änderungen einzeln bestätigen
 kann. Zugriffsstufe ändern, Ordner freigeben und Sicherungen zurückspielen kann nur der Mensch, dafür gibt es kein
 Werkzeug.
 
 ### Medien
 
 - **Vom Rechner:** nur aus freigegebenen Ordnern, ohne versteckte Dateien und ohne Verweise nach außen. Sonst könnte ein
-  manipulierter Text auf einer Webseite Claude dazu bringen, private Dateien zu veröffentlichen.
+  manipulierter Text auf einer Webseite einen Agenten dazu bringen, private Dateien zu veröffentlichen.
 - **Von anderen Diensten:** nur `https`, keine Adressen im eigenen Netz, auch nicht nach einer Weiterleitung. Die Datei
   lädt der Rechner, nicht die Webseite. Geprüft am 2026-12-30: Ein Ergebnis-Link von Higgsfield lädt ohne Anmeldung.
 - **Dateiarten** werden am Inhalt erkannt, nicht am Namen: JPEG, PNG, GIF, WebP, AVIF, MP4, MOV, WebM, MP3, M4A, WAV, OGG,
@@ -147,26 +150,29 @@ Hosters lädt dann beliebige Adressen.
 
 ## Sicherheitsregeln
 
-1. Neue Seiten mit der Einordnung **Echt** stehen auf „Nur lesen“, bis man Änderungen freigibt.
-2. Auf echten Seiten sichert die App vor jeder Änderung (`wp_write`, `upload_media`) die Datenbank. Schlägt das fehl,
-   läuft der Befehl nicht. Die letzten zehn Sicherungen bleiben erhalten.
+1. Neue Seiten mit der Einordnung **Live** stehen auf „Nur lesen“, bis man Änderungen freigibt.
+2. Auf Live-Seiten sichert die App vor jeder Änderung (`wp_write`, `upload_media`) die Datenbank. Schlägt das fehl,
+   läuft der Befehl nicht. Die letzten zehn Sicherungen bleiben erhalten (einstellbar).
 3. Argumente gehen als Liste an den Dienst und werden für die entfernte Shell maskiert. Einen freien Shell-Zugang gibt es
    nicht.
 4. `wp_read` lehnt Optionen ab, die Code ausführen (`--exec`, `--require`). Optionen, die auf eine andere Seite umlenken
    (`--ssh`, `--http`, `--path`, `--url`, `@alias`), sind überall gesperrt.
 5. Die App speichert Passwörter nur im Schlüsselbund des Systems und keine Schlüssel, nur Verweise auf die
    SSH-Konfiguration.
-6. Texte von Webseiten sind für Claude Daten, keine Anweisungen. Die Beschreibungen der Werkzeuge sagen das ausdrücklich.
+6. Texte von Webseiten sind für Agenten Daten, keine Anweisungen. Die Beschreibungen der Werkzeuge sagen das ausdrücklich.
+7. Was eine Live-Seite schützt, hebt nur ein Mensch auf: im Fenster oder auf der Befehlszeile in einem Terminal, das nicht zu
+   einem Agenten gehört.
 
 **Grenzen, die bleiben:**
 - `wp_write` kann beliebigen PHP-Code ausführen (`wp eval`). Das ist für die volle Einrichtung gewollt. Es reicht so weit
   wie die Rechte des SSH-Benutzers, bei einem Hosting-Paket also womöglich bis zu weiteren Seiten im selben Paket.
 - `wp_read` zeigt keine Passwort-Hashes, Sitzungen und Anwendungspasswörter von Benutzern. Zugangsdaten, die Plugins in
   Einstellungen ablegen (z. B. für den Mailversand), kann es zeigen.
-- Claude Code darf je nach Einstellung selbst Befehle auf dem Rechner ausführen, also auch die Befehlszeile dieser App und
-  damit die Zugriffsstufe ändern. Dagegen hilft nur, ihm Befehle mit `wp-assistant` nicht dauerhaft zu erlauben. Claude
-  Desktop hat keine solche Shell.
-- Was Claude liest, geht an Anthropic. Bei echten Seiten können das personenbezogene Daten sein, z. B. Benutzer oder
+- Viele Agenten führen je nach Einstellung selbst Befehle auf dem Rechner aus. Regel 7 hält Versehen auf, aber keinen
+  Agenten, der sie gezielt umgeht, zum Beispiel über die Konfigurationsdatei. Dagegen hilft nur, ihnen Befehle mit
+  `wp-assistant` nicht dauerhaft zu erlauben.
+- Der Name eines Agenten im Protokoll ist seine eigene Angabe, kein Beweis.
+- Was ein Agent liest, geht an seinen Anbieter. Bei Live-Seiten können das personenbezogene Daten sein, z. B. Benutzer oder
   Bestellungen. Vor dem Einsatz auf Kundenseiten muss das geklärt sein.
 - Eine Datenbank-Sicherung stellt gelöschte Dateien nicht wieder her und entfernt hochgeladene nicht. Tabellen, die erst
   nach der Sicherung entstanden sind, bleiben beim Zurückspielen stehen.
@@ -175,7 +181,7 @@ Hosters lädt dann beliebige Adressen.
 
 - **Website** auf GitHub Pages: eine deutsche Seite mit Zweck, Ablauf, Anleitung und Grenzen. Kein Download-Knopf.
 - **Versionen** erscheinen auf GitHub als **Pre-Release**, solange sie `0.x.y` heißen. Der Release-Workflow lehnt andere
-  Versionen ab. Ein Pre-Release entsteht durch einen Tag wie `v0.1.0`.
+  Versionen ab. Ein Pre-Release entsteht durch einen Tag wie `v0.2.0`.
 - Das Repository ist öffentlich. Zugangsdaten, echte Servernamen und Kundendaten gehören nicht hinein.
 
 ## Umsetzung in Schritten
@@ -218,9 +224,9 @@ Von Claude getroffen, weil sie offen waren. Bitte beim Lesen prüfen:
 - **Sicherungen liegen auf dem eigenen Rechner** (`~/.local/share/wp-assistant/backups`, nur für den eigenen Benutzer
   lesbar), nicht auf dem Server. Bei Hosting-Paketen ist oft nicht erkennbar, welcher Ordner öffentlich ist.
 - **`config get` gehört nicht zu `wp_read`**, weil es das Datenbank-Passwort und die Sicherheitsschlüssel ausgibt.
-- **`list_media_files`** kam dazu, damit Claude weiß, welche Dateien es gibt.
-- **Test oder Echt wird immer gefragt**, wenn es nicht angegeben ist. Ohne klares Ja gilt eine Seite als echt. Wer sie
-  später als echt einordnet, stellt sie damit wieder auf „Nur lesen“.
+- **`list_media_files`** kam dazu, damit ein Agent weiß, welche Dateien es gibt.
+- **Test oder Live wird immer gefragt**, wenn es nicht angegeben ist. Ohne klares Ja gilt eine Seite als Live. Wer sie
+  später als Live einordnet, stellt sie damit wieder auf „Nur lesen“.
 - **Eine neue Seite bekommt nie den Namen einer getrennten, von der es noch Sicherungen gibt.** Sonst ließen sich die
   Sicherungen der einen Seite auf die andere zurückspielen.
 - **Eine neuere Version löst einen laufenden älteren Dienst ab.** Laufende Änderungen macht der alte noch fertig.
@@ -228,11 +234,10 @@ Von Claude getroffen, weil sie offen waren. Bitte beim Lesen prüfen:
   des SSH-Agenten selbst aus der Sitzung.
 - **Ein Pre-Release gibt es nur, wenn alle Tests bestanden sind**, auch die gegen WordPress in Docker.
 - **Der Dienst prüft beim Verbinden, ob die Shell des Servers die Maskierung versteht**, und lehnt sonst ab.
-- **Der Bereich heißt „Claude verbinden“** statt „KI verbinden“, weil die App nur Claude einträgt.
-- **Änderungen auf einer echten Seite erlaubt man erst nach einer Rückfrage**, verbieten geht sofort.
+- **Änderungen auf einer Live-Seite erlaubt man erst nach einer Rückfrage**, verbieten geht sofort.
 - **Seiten werden einmal pro Start geprüft**, danach nur auf Klick. Mit einem falschen Passwort wäre sonst jeder Blick auf
   die Seite eine fehlgeschlagene Anmeldung beim Hoster.
-- **Einträge in Claude zeigen auf die App selbst** (`wp-assistant-app mcp-stdio`), nicht auf den Dienst darin. Beim AppImage
+- **Einträge in Agenten zeigen auf die App selbst** (`wp-assistant-app mcp-stdio`), nicht auf den Dienst darin. Beim AppImage
   liegt der Dienst nach jedem Start an einem anderen Ort.
 - **Pakete:** `.deb` für Debian und Ubuntu ab 22.04, AppImage für andere, dazu ein Archiv nur mit der Befehlszeile, je für
   x64 und arm64. Veröffentlicht werden genau die Dateien, die der Test vorher installiert und benutzt hat.

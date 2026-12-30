@@ -1,14 +1,16 @@
 # WP-Assistent
 
-Verbindet Claude mit deinen WordPress-Seiten: Plugins, Themes, Einstellungen, Benutzer, Inhalte und Medien. Die App
-läuft auf deinem Rechner und arbeitet per SSH mit WP-CLI. Auf der Seite braucht es kein zusätzliches Plugin.
+KI-Agenten pflegen deine WordPress-Seiten, du behältst die Kontrolle. WP-Assistent gibt Claude, ChatGPT, Codex, Cursor
+und anderen Agenten über SSH und WP-CLI Zugriff auf deine eigenen Seiten und die deiner Kunden: Plugins, Themes,
+Einstellungen, Benutzer, Inhalte und Medien. Du legst je Seite fest, was erlaubt ist. Die App läuft auf deinem Rechner, auf
+der Seite braucht es kein zusätzliches Plugin.
 
 > **Vorabversion.** Alle Versionen `0.x.y` sind Pre-Releases. Bisher gibt es sie für Linux. Getestet ist sie mit WordPress
 > in Docker, noch nicht bei einem Hoster. Nimm sie zuerst für eine Testseite.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="apps/website/public/fenster/seiten-dark.webp">
-  <img src="apps/website/public/fenster/seiten-light.webp" alt="Das Fenster mit vier Seiten als Schlüsselanhänger an einem Brett: Testseite, zwei echte Seiten nur zum Lesen, eine echte Seite mit erlaubten Änderungen" width="720">
+  <img src="apps/website/public/fenster/seiten-light.webp" alt="Das Fenster mit der Tabelle aller Seiten: Umgebung, Zugriff, WordPress-Version, Updates, letzte Sicherung und letzter Zugriff mit dem Namen des Agenten" width="880">
 </picture>
 
 ## Was du brauchst
@@ -17,7 +19,8 @@ läuft auf deinem Rechner und arbeitet per SSH mit WP-CLI. Auf der Seite braucht
   (Debian/Ubuntu: `libsecret-tools`, Arch/Fedora: `libsecret`)
 - eine WordPress-Seite mit SSH-Zugang und [WP-CLI](https://wp-cli.org), direkt auf dem Server oder in einem
   Docker-Container
-- Claude Desktop oder Claude Code
+- einen Agenten: Claude Desktop, Claude Code, ChatGPT und Codex, Cursor, GitHub Copilot, Google Antigravity, Gemini CLI,
+  Zed, opencode, Cline, Devin oder jeden anderen, der lokale MCP-Server starten kann
 
 ## Einrichten
 
@@ -32,11 +35,12 @@ Bei den [Releases](https://github.com/felixwochnick/WP-Assistent/releases) liege
 Dann in der App:
 
 1. **Seite verbinden.** Du brauchst den SSH-Zugang. Die App zeigt den Fingerabdruck des Servers. Vergleiche ihn mit der
-   Angabe deines Hosters, bevor du ihn bestätigst. WordPress und WP-CLI sucht sie selbst. Zum Schluss sagst du, ob es eine
-   Testseite oder eine echte Seite ist.
-2. **Medien:** Gib einen Ordner frei, aus dem Claude Bilder hochladen darf. Ein Bild, das du nur in den Chat ziehst, muss
-   auch dort liegen. Ergebnisse von Diensten wie Higgsfield lädt Claude über ihren Link.
-3. **Claude verbinden:** Ein Klick trägt WP-Assistent in Claude Desktop oder Claude Code ein. Starte Claude danach neu.
+   Angabe deines Hosters, bevor du ihn bestätigst. WordPress und WP-CLI sucht sie selbst. Zum Schluss ordnest du
+   die Seite als Live oder Test ein.
+2. **Medien:** Gib einen Ordner frei, aus dem Agenten Bilder hochladen dürfen. Ein Bild, das du nur in den Chat ziehst,
+   muss auch dort liegen. Ergebnisse von Diensten wie Higgsfield kommen über ihren Link auf die Seite.
+3. **Agenten:** Die App zeigt, welche es auf deinem Rechner gibt. Ein Klick trägt WP-Assistent dort ein. Starte den Agenten
+   danach neu. In ChatGPT geht es nach bisherigen Berichten nur unter „Work“ und in Codex, nicht im normalen Chat.
 
 Dann zum Beispiel: „Leg auf der Testseite eine Seite ‚Über uns‘ an und nimm das Teamfoto als Beitragsbild.“
 
@@ -53,32 +57,37 @@ wp-assistant site add "Meine Seite" --host ssh.example.org --user web123 --passw
 wp-assistant site add "Testseite" --host mein-server --user admin --container wordpress --test
 
 wp-assistant folder add ~/Bilder/Webseite        # Ordner für Bilder freigeben
-wp-assistant mcp-config                          # Eintrag für claude_desktop_config.json
-claude mcp add --scope user wp-assistant -- "$(command -v wp-assistant)" mcp-stdio    # Claude Code
+wp-assistant agent list                          # welche Agenten es gibt und welche verbunden sind
+wp-assistant agent connect codex
+wp-assistant mcp-config                          # Eintrag für jeden anderen Agenten mit MCP
 wp-assistant help
 ```
 
-Gibst du weder `--live` noch `--test` an, fragt das Programm, ob auf der Seite nichts verloren gehen kann. Im Zweifel ist es
-eine echte Seite.
+Gibst du weder `--live` noch `--test` an, fragt das Programm, ob auf der Seite nichts verloren gehen kann. Im Zweifel gilt
+sie als Live.
 
 ## Was geschützt ist
 
-- **Echte Seiten** stehen auf „Nur lesen“, bis du Änderungen erlaubst.
-- **Vor jeder Änderung** an einer echten Seite wird die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert
+- **Live-Seiten** stehen auf „Nur lesen“, bis du Änderungen erlaubst. Auf der Befehlszeile geht das nur in einem Terminal,
+  nicht aus der Shell eines Agenten.
+- **Vor jeder Änderung** an einer Live-Seite wird die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert
   nichts. Zurückspielen kannst du sie in der App.
-- **Passwörter** liegen nur im Schlüsselbund. Claude, das Protokoll und die Konfiguration sehen sie nie.
+- **Passwörter** liegen nur im Schlüsselbund. Agenten, das Protokoll und die Konfiguration sehen sie nie.
 - **Unbekannte Server** werden nie von selbst akzeptiert.
-- **Protokoll:** Jeder Befehl steht darin, auch die abgelehnten.
+- **Protokoll:** Jeder Befehl steht darin, mit dem Agenten, auch die abgelehnten.
 
 ## Was du wissen solltest
 
-- Mit erlaubten Änderungen kann Claude alles, was dein SSH-Benutzer kann, auch PHP-Code ausführen. Bei einem Hosting-Paket
+- Mit erlaubten Änderungen kann ein Agent alles, was dein SSH-Benutzer kann, auch PHP-Code ausführen. Bei einem Hosting-Paket
   betrifft das womöglich weitere Seiten im selben Paket.
 - Lesen heißt nicht, dass nichts Vertrauliches dabei ist: Manche Plugins legen Zugangsdaten in den Einstellungen ab, die
-  Claude lesen kann.
-- Claude Code kann auf deinem Rechner selbst Befehle ausführen, also auch `wp-assistant site access … write`. Erlaube ihm
-  Befehle mit `wp-assistant` nicht dauerhaft. Claude Desktop kann das nicht.
-- Was Claude auf der Seite liest, geht an Anthropic. Kläre das, bevor du Seiten mit personenbezogenen Daten verbindest.
+  ein Agent lesen kann.
+- Viele Agenten können auf deinem Rechner selbst Befehle ausführen. Die Bestätigung im Terminal hält sie auf, aber nicht,
+  wenn sie es darauf anlegen, zum Beispiel über die Konfigurationsdatei. Erlaube ihnen Befehle mit `wp-assistant` nicht
+  dauerhaft.
+- Das Protokoll nennt einen Agenten so, wie er sich selbst vorstellt. Das ist eine Auskunft, kein Beweis.
+- Was ein Agent auf der Seite liest, geht an seinen Anbieter. Kläre das, bevor du Seiten mit personenbezogenen Daten
+  verbindest.
 - Die Sicherung umfasst nur die Datenbank. Gelöschte Dateien bringt sie nicht zurück.
 
 ## Entwickeln
@@ -90,6 +99,7 @@ pnpm test                                   # der Dienst, ohne Netz und Docker
 pnpm build:window && pnpm test:window       # das Fenster im Browser, braucht Chromium oder Chrome
 pnpm test:e2e                               # gegen ein echtes WordPress in Docker, siehe dev/wordpress/README.md
 pnpm test:e2e window                        # Fenster, Dienst und WordPress zusammen
+pnpm build:companion && dev/agents/run.sh   # die Einträge mit den echten Programmen der Agenten, in einem Container
 
 # Die fertige App, gebaut und benutzt in einem Container mit virtuellem Bildschirm
 dev/desktop/run.sh pnpm build:desktop
@@ -97,4 +107,5 @@ pnpm wordpress:up && dev/desktop/run.sh dev/desktop/test.sh
 ```
 
 Projektbeschreibung: [docs/superpowers/specs](docs/superpowers/specs/2026-12-30-wp-assistant-design.md) ·
-Lizenz: [MIT](LICENSE) · WordPress ist eine Marke der WordPress Foundation. Dieses Projekt gehört nicht zu ihr.
+Lizenz: [MIT](LICENSE) · WordPress ist eine Marke der WordPress Foundation. Alle Namen gehören ihren
+Inhabern. Dieses Projekt gehört zu keinem von ihnen.
