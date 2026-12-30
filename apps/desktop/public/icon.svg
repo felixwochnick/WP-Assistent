@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A key tag with a command prompt on it -->
+  <path fill="#ffc21a" fill-rule="evenodd" d="M16 0a7 7 0 0 1 7 7h3.5a5 5 0 0 1 5 5v15a5 5 0 0 1-5 5h-21a5 5 0 0 1-5-5V12a5 5 0 0 1 5-5H9a7 7 0 0 1 7-7m0 3.25a3 3 0 1 0 0 6a3 3 0 0 0 0-6"/>
+  <path fill="none" stroke="#1f2528" stroke-width="3.75" stroke-linecap="round" stroke-linejoin="round" d="m8 14.5 5.5 5-5.5 5M18 25h6"/>
+</svg>

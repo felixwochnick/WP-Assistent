@@ -1,0 +1,55 @@
+#!/usr/bin/env node
+/*
+ * Builds the desktop app (Tauri and Nuxt UI, apps/desktop/) with the service as its hidden program.
+ *
+ *   node scripts/build-desktop.mjs                      # service executable, then the packages (deb, AppImage)
+ *   node scripts/build-desktop.mjs --stub               # only placeholders for the program and the licenses: enough for
+ *                                                       # cargo check, clippy and test
+ *   node scripts/build-desktop.mjs --service <file>     # take this executable instead of building one
+ *   node scripts/build-desktop.mjs -- --bundles deb     # arguments after -- go to `tauri build`
+ *
+ * Result: apps/desktop/src-tauri/target/release/bundle/
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const desktop = path.join(root, 'apps', 'desktop');
+const tauriDir = path.join(desktop, 'src-tauri');
+const argv = process.argv.slice(2);
+const split = argv.indexOf('--');
+const own = split < 0 ? argv : argv.slice(0, split);
+const tauriArgs = split < 0 ? [] : argv.slice(split + 1);
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root, ...opts });
+
+const target = /^host: (\S+)$/m.exec(execFileSync('rustc', ['-vV'], { encoding: 'utf8' }))?.[1];
+if (!target) throw new Error('rustc -vV printed no host triple');
+const sidecar = path.join(tauriDir, 'binaries', `wp-assistant-${target}`);
+const resources = path.join(tauriDir, 'resources');
+fs.mkdirSync(path.dirname(sidecar), { recursive: true });
+fs.rmSync(resources, { recursive: true, force: true });
+fs.mkdirSync(resources, { recursive: true });
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(resources, 'LICENSE.txt'));
+
+if (own.includes('--stub')) {
+  // Tauri checks at compile time that the program and the resources exist.
+  if (!fs.existsSync(sidecar)) fs.writeFileSync(sidecar, '#!/bin/sh\necho "placeholder: node scripts/build-desktop.mjs" >&2\nexit 1\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(desktop, '.output', 'public'), { recursive: true });
+  process.exit(0);
+}
+
+const given = own.includes('--service') ? path.resolve(own[own.indexOf('--service') + 1]) : null;
+if (!given) run(process.execPath, ['scripts/build-companion.mjs']);
+const companion = path.join(root, 'dist', 'companion');
+fs.rmSync(sidecar, { force: true });
+fs.copyFileSync(given ?? path.join(companion, 'wp-assistant'), sidecar);
+fs.chmodSync(sidecar, 0o755);
+fs.writeFileSync(
+  path.join(resources, 'THIRD-PARTY-LICENSES.txt'),
+  `${fs.readFileSync(path.join(given ? path.dirname(given) : companion, 'THIRD-PARTY-LICENSES.txt'), 'utf8')}\n\n${'='.repeat(60)}\n${execFileSync(process.execPath, [path.join(root, 'scripts', 'rust-licenses.mjs'), target], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })}`,
+);
+// linuxdeploy strips programs in an AppImage, which destroys the service (a Node.js executable with data attached).
+run('pnpm', ['exec', 'tauri', 'build', ...tauriArgs], { cwd: desktop, env: { ...process.env, NO_STRIP: '1' } });
+console.log(`==> ${path.relative(root, path.join(tauriDir, 'target', 'release', 'bundle'))}`);

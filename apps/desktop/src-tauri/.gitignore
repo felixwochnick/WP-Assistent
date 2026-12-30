@@ -1,0 +1,5 @@
+/target/
+/gen/schemas
+# Created by scripts/build-desktop.mjs
+/binaries/
+/resources/
