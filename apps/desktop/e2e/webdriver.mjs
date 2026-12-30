@@ -31,29 +31,29 @@ export async function startApp(binary, env = process.env) {
   const js = (fn, ...args) => send('POST', `${at}/execute/sync`, { script: `return (${fn}).apply(null, arguments)`, args });
   /** Waits until it gives something. */
   const until = async (what, fn, ...args) => {
-    for (const end = Date.now() + 30_000; Date.now() < end; await sleep(100)) {
+    for (const end = Date.now() + 15_000; Date.now() < end; await sleep(100)) {
       const value = await js(fn, ...args);
       if (value) return value;
     }
     throw new Error(`not found: ${what}\n${await js(() => document.body.innerText)}`);
   };
-  /** A visible button, link, radio button … with this name. */
-  const control = (name) =>
-    until(name, (name) => {
-      const text = (e) => (e.getAttribute('aria-label') ?? (e.labels?.length ? e.labels[0].innerText : e.innerText)).trim();
-      const all = [...document.querySelectorAll('[role=dialog] button, main button, main a, main input, nav a')];
-      return all.filter((e) => e.getClientRects().length && !e.disabled).find((e) => text(e) === name || text(e).replace(/\*$/, '').trim() === name);
-    }, name);
-  const element = async (name, action, body) => send('POST', `${at}/element/${(await control(name))[ELEMENT]}/${action}`, body ?? {});
+  const BUTTONS = '[role=dialog] button, main button, main a, nav a';
+  const FIELDS = 'main input, [role=dialog] input';
+  /** What is visible and has this name. */
+  const act = async (kind, name, action, body = {}) => {
+    const found = await until(name, (kind, name) => {
+      // The first line: a label can go on with an explanation.
+      const text = (e) => (e.getAttribute('aria-label') ?? (e.labels?.length ? e.labels[0].innerText : e.innerText)).trim().split('\n')[0].replace(/\*$/, '').trim();
+      return [...document.querySelectorAll(kind)].find((e) => e.getClientRects().length && !e.disabled && text(e) === name);
+    }, kind, name);
+    return send('POST', `${at}/element/${found[ELEMENT]}/${action}`, body);
+  };
 
   return {
     js,
     until,
-    click: (name) => element(name, 'click'),
-    type: async (name, text) => {
-      await element(name, 'clear');
-      await element(name, 'value', { text });
-    },
+    click: (name) => act(BUTTONS, name, 'click'),
+    type: (name, text) => act(FIELDS, name, 'value', { text }),
     see: (text) => until(text, (text) => document.body.innerText.includes(text), text),
     screenshot: async (file) => fs.writeFileSync(file, Buffer.from(await send('GET', `${at}/screenshot`), 'base64')),
     stop: async () => {

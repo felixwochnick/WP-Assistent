@@ -16,4 +16,4 @@ else
   set -- wp-assistant-dev-desktop "$@"
 fi
 exec docker run --rm --init --name wp-assistant-dev-desktop --shm-size 512m -v "$root:$root" -w "$root" \
-  -v "$root/dist/desktop-cache:/home/builder/.cache" -v "$root/dist/desktop-cargo:/opt/cargo/registry" -e CARGO_TARGET_DIR="$root/dist/desktop-target" -e CI=true "$@"
+  -v "$root/dist/desktop-cache:/home/builder/.cache" -v "$root/dist/desktop-cargo:/opt/cargo/registry" -e CARGO_TARGET_DIR="$root/dist/desktop-target" -e CI=true -e WPA_SHOTS="$root/dist/shots" "$@"

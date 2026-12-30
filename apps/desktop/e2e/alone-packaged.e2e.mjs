@@ -78,7 +78,7 @@ test('the installed app: connect a site with a password, connect Claude, quit', 
   await app.see('wp option get blogname');
 
   await app.click('Einstellungen');
-  await app.js(() => document.querySelector('[role=switch]').click());
+  await app.click('Beim Anmelden am Computer starten');
   await becomes(() => fs.existsSync(autostart), Boolean);
   assert.match(fs.readFileSync(autostart, 'utf8'), /^Exec=\/usr\/bin\/wp-assistant-app --background$/m);
   await shot('settings');
@@ -98,9 +98,11 @@ test('the installed app: connect a site with a password, connect Claude, quit', 
 test('the AppImage starts in the background, and Claude reaches it through the file itself', { skip: WPA_APPIMAGE ? false : 'WPA_APPIMAGE is not set' }, async (t) => {
   const env = { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1' }; // there is no FUSE in containers
   fs.rmSync(claudeConfig, { force: true });
-  const app = spawn(WPA_APPIMAGE, ['--background'], { env, stdio: ['ignore', 'inherit', 'inherit'] });
+  // Unpacked, the app is a child of the file: both are ended together, as at the end of a session.
+  const app = spawn(WPA_APPIMAGE, ['--background'], { env, detached: true, stdio: ['ignore', 'inherit', 'inherit'] });
   const ended = once(app, 'exit');
-  t.after(() => app.kill());
+  const end = () => app.exitCode ?? app.signalCode ?? process.kill(-app.pid);
+  t.after(end);
   await becomes(service, Boolean);
   // left over from the first test: the entry follows the program
   assert.ok(fs.readFileSync(autostart, 'utf8').includes(`Exec=${WPA_APPIMAGE} --background`), fs.readFileSync(autostart, 'utf8'));
@@ -110,7 +112,7 @@ test('the AppImage starts in the background, and Claude reaches it through the f
   assert.match(await claude.call('list_sites', {}), /Meine Kundenseite/);
   await claude.client.close();
   const { pid } = await service();
-  app.kill();
+  end();
   await ended;
   await becomes(service, (s) => s?.pid !== pid);
 });
