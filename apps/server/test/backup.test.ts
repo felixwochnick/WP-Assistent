@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { Backups } from '../src/backup.js';
 import type { Site } from '../src/config.js';
+import { SshError } from '../src/ssh.js';
 import type { WordPress } from '../src/wordpress.js';
 import { tempDir } from './helpers.js';
 
@@ -44,4 +45,31 @@ test('warnings of PHP before the dump are cut off, anything else is no backup', 
   await assert.rejects(saved('Error: nope\n'), /unvollständig/);
   await assert.rejects(saved(DUMP.slice(0, -30)), /unvollständig/);
   await assert.rejects(saved(DUMP, warning), /unvollständig/);
+});
+
+test('when putting back fails, the message leads to the state before', async (t) => {
+  const working = server(DUMP);
+  const lost = () => { throw new SshError('lost', 'Die Verbindung ist abgebrochen.'); };
+  for (const fail of [() => ({ code: 1, stdout: Buffer.alloc(0), stderr: 'Die Verbindung ist abgebrochen', truncated: false, timedOut: false }), lost]) {
+    const wordpress = { wp: async (s: Site, args: string[], opts: never) => (args[1] === 'import' ? fail() : working.wp(s, args, opts)) } as unknown as WordPress;
+    const backups = new Backups(tempDir(t), wordpress, () => 5);
+    const { id } = await backups.create(site);
+    await assert.rejects(backups.restore(site, id), (err: Error) => {
+      const [before] = backups.list(site.id);
+      assert.notEqual(before!.id, id);
+      const time = new Date(before!.createdAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      assert.match(err.message, new RegExp(`^Das Zurückspielen ist fehlgeschlagen: Die Verbindung ist abgebrochen\\. Der Stand davor .* ${time} Uhr \\(„${before!.id}“\\)\\.$`));
+      return true;
+    });
+  }
+});
+
+test('when the server prints why it cannot save, the message says it', async (t) => {
+  const broken = {
+    wp: async (_s: Site, _a: string[], opts: { sink: NodeJS.WritableStream }) => {
+      opts.sink.end('\nParse error: syntax error in /srv/www/wp-config.php on line 3\n');
+      return { code: 255, stdout: Buffer.alloc(0), stderr: '', truncated: false, timedOut: false };
+    },
+  } as unknown as WordPress;
+  await assert.rejects(new Backups(tempDir(t), broken, () => 5).create(site), /„Shop“ ist fehlgeschlagen: Parse error: syntax error in \/srv\/www\/wp-config\.php on line 3$/);
 });

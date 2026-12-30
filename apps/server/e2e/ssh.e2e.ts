@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { SshError } from '../src/ssh.js';
 import { dockerSite, inContainer, instance, keyring, keySite, passwordSite, setup } from './setup.js';
@@ -98,7 +99,7 @@ test('one wrong password is one failed login at the server, a missing one is non
     const site = passwordSite(user);
     Object.assign(site.ssh, { port, user });
     await add(site);
-    const failed = () => inContainer('sh', '-c', 'cat /var/log/sshd-*.log').split('\n').filter((l) => l.startsWith('Failed ') && l.includes(` ${user} `)).length;
+    const failed = () => Number(inContainer('sh', '-c', `cat /var/log/sshd-*.log | grep -c "^Failed .* ${user} " || true`));
     await assert.rejects(assistant.ssh.exec(site, ['true'], T), /kein Passwort/);
     assert.equal(failed(), 0, `port ${port}`);
     await keyring.set(site.id, 'falsch');
@@ -122,6 +123,35 @@ test('commands of one site share a connection', async (t) => {
   assert.equal(await port(), await port());
 });
 
+test('a connection that ends without a word is no result of the command', async (t) => {
+  const { assistant, add } = setup(t);
+  const site = await add(keySite('dropped'));
+  const drop = () => assistant.ssh.exec(site, ['sh', '-c', 'kill -9 $PPID; sleep 1'], T);
+  await assert.rejects(drop(), problem('lost'), 'the first command, which opens the connection');
+  assert.equal((await assistant.ssh.exec(site, ['true'], T)).code, 0);
+  await assert.rejects(drop(), problem('lost'), 'a command that shares it');
+  // PHP ends with the same code: when it fails, but also without a word
+  const php = await assistant.ssh.exec(site, ['php', '-r', 'missing();'], T);
+  assert.deepEqual([php.code, /undefined function/.test(php.stderr)], [255, true]);
+  assert.equal((await assistant.ssh.exec(site, ['php', '-r', 'exit(255);'], T)).code, 255);
+  const sink = new PassThrough();
+  assert.equal((await assistant.ssh.exec(site, ['sh', '-c', 'echo Parse error; exit 255'], { ...T, sink })).code, 255);
+  assert.equal(String(sink.read()), 'Parse error\n');
+});
+
+test('closing the connection of one site does not break off what runs on another one', async (t) => {
+  const { assistant, add } = setup(t);
+  // the same server and user, so both use one connection
+  const [busy, other] = [await add(keySite('busy')), await add(keySite('other'))];
+  const client = async () => (await assistant.ssh.exec(busy, ['sh', '-c', 'echo $SSH_CLIENT'], T)).stdout.toString();
+  const before = await client();
+  const running = assistant.ssh.exec(busy, ['sh', '-c', 'sleep 2; echo "$SSH_CLIENT"'], T);
+  await new Promise((r) => setTimeout(r, 700));
+  await assistant.ssh.close(other);
+  assert.equal((await running).stdout.toString(), before);
+  assert.notEqual(await client(), before, 'the next command logs in again');
+});
+
 test('the shell of the server passes special characters on (bash and fish)', async (t) => {
   const { assistant, add } = setup(t);
   await assistant.wordpress.checkShell(await add(keySite('bash')));
@@ -134,7 +164,7 @@ test('a command that takes too long is stopped', async (t) => {
   const { assistant, add } = setup(t);
   const site = await add(keySite('slow'));
   const started = Date.now();
-  const r = await assistant.ssh.exec(site, ['sleep', '30'], { timeoutMs: 1500 });
+  const r = await assistant.ssh.exec(site, ['sleep', '12'], { timeoutMs: 1500 });
   assert.deepEqual([r.code, r.timedOut], [null, true]);
   assert.ok(Date.now() - started < 8000);
 });

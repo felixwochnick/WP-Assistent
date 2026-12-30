@@ -23,12 +23,13 @@ const COMPLETE = /-- Dump completed[^\n]*\s*$/;
 const TIMEOUT = 30 * 60_000;
 /** Date and time (UTC) to the millisecond, so that sorting by id is sorting by age: 20261230-020027-123 */
 const ID = /^\d{8}-\d{6}-\d{3}$/;
+const time = (b: Backup) => `${new Date(b.createdAt).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })} Uhr`;
 const idAt = (ms: number) => new Date(ms).toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
 
-/** Lets the dump through from its first line on: PHP warnings of the site stand before it and are not SQL. */
-function fromHeader(): Transform {
+/** Lets the dump through from its first line on: PHP warnings of the site stand before it and are not SQL (`heldBack`). */
+function fromHeader(): Transform & { heldBack(): Buffer } {
   let waiting: Buffer | null = Buffer.alloc(0);
-  return new Transform({
+  const t = new Transform({
     transform(chunk: Buffer, _enc, done) {
       if (!waiting) return done(null, chunk);
       waiting = Buffer.concat([waiting, chunk]);
@@ -39,6 +40,7 @@ function fromHeader(): Transform {
       done(null, rest);
     },
   });
+  return Object.assign(t, { heldBack: () => waiting ?? Buffer.alloc(0) });
 }
 
 /** Remembers the last bytes that pass through. */
@@ -97,7 +99,7 @@ export class Backups {
       const written = pipeline(start, end, zlib.createGzip(), fs.createWriteStream(part, { mode: 0o600 }));
       written.catch(() => {}); // reported below
       const r = await this.wordpress.wp(site, ['db', 'export', '-'], { sink: start, timeoutMs: TIMEOUT });
-      if (r.code !== 0) throw new UserError(lastLine(r));
+      if (r.code !== 0) throw new UserError(lastLine({ ...r, stdout: start.heldBack() }));
       await written;
       if (!COMPLETE.test(end.text())) throw new UserError('der Export der Datenbank ist unvollständig');
       fs.renameSync(part, file);
@@ -124,8 +126,8 @@ export class Backups {
     const before = await this.create(site, id);
     const sql = zlib.createGunzip();
     pipeline(fs.createReadStream(file), sql).catch(() => {}); // an error ends the import, see run()
-    const r = await this.wordpress.wp(site, ['db', 'import', '-'], { stdin: sql, timeoutMs: TIMEOUT });
-    if (r.code !== 0) throw new UserError(`Das Zurückspielen ist fehlgeschlagen: ${lastLine(r)}. Der Stand davor liegt in der Sicherung „${before.id}“.`);
+    const problem = await this.wordpress.wp(site, ['db', 'import', '-'], { stdin: sql, timeoutMs: TIMEOUT }).then((r) => (r.code === 0 ? null : lastLine(r)), messageOf);
+    if (problem) throw new UserError(`Das Zurückspielen ist fehlgeschlagen: ${problem.replace(/\.$/, '')}. Der Stand davor liegt in der Sicherung vom ${time(before)} („${before.id}“).`);
     await this.wordpress.wp(site, ['cache', 'flush'], { timeoutMs: 60_000 }).catch(() => {});
     return before;
   }

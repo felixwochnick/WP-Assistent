@@ -6,10 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { Client } from '@modelcontextprotocol/client';
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { resolvePaths } from '../src/paths.js';
 import { findService } from '../src/service.js';
+import { startClaude } from './app.js';
 import { activating, instance, keyring, program } from './setup.js';
 
 function startProgram(t: TestContext) {
@@ -82,21 +81,9 @@ test('Claude installs a plugin and uploads a picture', async (t) => {
   fs.writeFileSync(path.join(folder, 'Sommerfest.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
   assert.equal((await wpa(['folder', 'add', folder])).code, 0);
 
-  // Exactly what is in claude_desktop_config.json, with the few variables that Claude Desktop passes on (HOME, PATH, USER …;
-  // the transport adds them): no address of the D-Bus and so of the keyring. XDG_RUNTIME_DIR is missing there as well, but
-  // without it this test would end up in the session of the person who runs it.
-  const entry = (JSON.parse((await wpa(['mcp-config'])).out) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> }).mcpServers['wp-assistant']!;
-  assert.equal(entry.env.WP_ASSISTANT_HOME, home);
-  assert.ok(process.env.DBUS_SESSION_BUS_ADDRESS && !entry.env.DBUS_SESSION_BUS_ADDRESS);
   assert.equal(await service(), null);
-  const client = new Client({ name: 'test', version: '1' });
-  await client.connect(new StdioClientTransport({ ...entry, env: { ...entry.env, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR! }, stderr: 'inherit' }));
-  t.after(() => client.close());
-  const call = async (name: string, args: Record<string, unknown>) => {
-    const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };
-    assert.ok(!r.isError, r.content[0]?.text);
-    return r.content[0]!.text;
-  };
+  const { entry, client, call } = await startClaude(t, (await wpa(['mcp-config'])).out);
+  assert.equal(entry.env.WP_ASSISTANT_HOME, home);
   assert.equal((await client.listTools()).tools.length, 5);
   assert.match(await call('list_sites', {}), /"test-2"/);
   assert.match(await call('wp_read', { site: 'test-3', args: ['option', 'get', 'blogname'] }), /Exit code: 0/);

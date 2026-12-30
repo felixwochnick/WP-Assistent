@@ -5,7 +5,7 @@
 import path from 'node:path';
 import { Backups, type Backup } from './backup.js';
 import { ConfigStore, type Site } from './config.js';
-import { messageOf, UserError } from './errors.js';
+import { germanOf, RefusedError, UserError } from './errors.js';
 import { Journal } from './journal.js';
 import { waitForLock } from './lock.js';
 import { listMedia, openLocal, openRemote, type Media, type MediaFile } from './media.js';
@@ -72,6 +72,7 @@ export class Assistant {
   readonly wordpress: WordPress;
   readonly backups: Backups;
   readonly journal: Journal;
+  /** The last change of every site; never rejects. */
   private readonly queue = new Map<string, Promise<unknown>>();
 
   constructor(private readonly opts: AssistantOptions) {
@@ -104,16 +105,16 @@ export class Assistant {
     });
   }
 
-  async media(query?: string): Promise<{ folders: string[]; files: MediaFile[]; more: boolean }> {
-    const folders = this.config.read().mediaFolders;
+  /** `folders`: all approved ones unless given. */
+  async media(query?: string, folders = this.config.read().mediaFolders): Promise<{ folders: string[]; files: MediaFile[]; more: boolean }> {
     return { folders, ...(await listMedia(folders, query)) };
   }
 
   async upload(siteId: string, input: UploadInput): Promise<UploadResult> {
     const source = input.file ?? (input.url ?? '').replace(/[?#].*$/s, ''); // links may carry access keys
     return this.logged(siteId, 'upload_media', [source], async (note) => {
-      if (!input.file === !input.url) throw new UserError('Give either "file" or "url".');
-      if (input.featured && !input.post_id) throw new UserError('A featured image needs "post_id".');
+      if (!input.file === !input.url) throw new UserError('Give either "file" or "url".', 'Claude hat keine Datei oder zwei auf einmal angegeben.');
+      if (input.featured && !input.post_id) throw new UserError('A featured image needs "post_id".', 'Claude hat nicht angegeben, zu welchem Beitrag das Bild gehört.');
       writable(this.config.site(siteId)); // before anything is downloaded
       const media = input.file
         ? await openLocal(this.config.read().mediaFolders, input.file, input.filename)
@@ -132,8 +133,9 @@ export class Assistant {
       timeoutMs: WRITE_TIMEOUT,
     });
     const folder = sent.stdout.toString('utf8').trim();
-    if (sent.code !== 0) throw new UserError(sent.code === 9 ? 'The file did not arrive completely. Nothing was imported, try again.' : `The server cannot receive the file: ${lastLine(sent)}`);
-    if (!/^\/[^\0\n]*\/wp-assistant\.[A-Za-z0-9]{6}$/.test(folder)) throw new UserError('The server gave an unexpected answer while receiving the file.');
+    if (sent.code === 9) throw new UserError('The file did not arrive completely. Nothing was imported, try again.', 'Die Datei kam nicht vollständig an.');
+    if (sent.code !== 0) throw new UserError(`The server cannot receive the file: ${lastLine(sent)}`, `Der Server kann die Datei nicht annehmen: ${lastLine(sent)}`);
+    if (!/^\/[^\0\n]*\/wp-assistant\.[A-Za-z0-9]{6}$/.test(folder)) throw new UserError('The server gave an unexpected answer while receiving the file.', 'Der Server hat beim Empfang der Datei unerwartet geantwortet.');
     try {
       const option = (name: string, value: string | undefined) => (value ? [`--${name}=${value}`] : []);
       const r = await this.wordpress.wp(
@@ -146,7 +148,7 @@ export class Assistant {
         { timeoutMs: WRITE_TIMEOUT },
       );
       const id = Number(/^(\d+)\s*$/m.exec(r.stdout.toString('utf8'))?.[1]);
-      if (r.code !== 0 || !id) throw new UserError(`WordPress did not accept the file: ${lastLine(r)}`);
+      if (r.code !== 0 || !id) throw new UserError(`WordPress did not accept the file: ${lastLine(r)}`, `WordPress hat die Datei nicht angenommen: ${lastLine(r)}`);
       const url = await this.wordpress.value(site, ['post', 'get', String(id), '--field=guid']);
       return { id, url, name: media.name, mime: media.mime, bytes: media.bytes };
     } finally {
@@ -176,11 +178,16 @@ export class Assistant {
     });
   }
 
+  /** Waits until no change is running any more, e.g. before the program ends. */
+  async settled(): Promise<void> {
+    await Promise.all(this.queue.values());
+  }
+
   /** One change at a time per site, in the order they came; other programs (command line) wait as well. */
   private exclusive<T>(siteId: string, action: () => Promise<T>): Promise<T> {
     const locked = async () => {
       const release = await waitForLock(path.join(this.opts.paths.runtime, `site-${siteId}.lock`), WRITE_TIMEOUT);
-      if (!release) throw new UserError('Another change of this site is still running. Try again later.');
+      if (!release) throw new UserError('Another change of this site is still running. Try again later.', 'Auf dieser Seite läuft noch eine andere Änderung. Versuche es später noch einmal.');
       try {
         return await action();
       } finally {
@@ -195,22 +202,25 @@ export class Assistant {
   private async logged<T extends object>(site: string, action: string, args: readonly string[], run: (note: { backup?: string }) => Promise<T>): Promise<T> {
     const started = Date.now();
     const note: { backup?: string } = {};
-    const add = (ok: boolean, error?: string) =>
-      this.journal.add({ site, action, args: [...args], ok, ms: Date.now() - started, ...(note.backup ? { backup: note.backup } : {}), ...(error ? { error } : {}) });
+    const add = (ok: boolean, error?: string, refused = false) =>
+      this.journal.add({
+        site, action, args: [...args], ok, ms: Date.now() - started,
+        ...(note.backup ? { backup: note.backup } : {}), ...(refused ? { refused } : {}), ...(error ? { error } : {}),
+      });
     try {
       const value = await run(note);
       const failed = 'exitCode' in value && value.exitCode !== 0;
       add(!failed, failed ? (value as unknown as CommandResult).stderr.trim().split('\n').at(-1) || 'exit code ≠ 0' : undefined);
       return value;
     } catch (err) {
-      add(false, messageOf(err));
+      add(false, germanOf(err), err instanceof RefusedError); // the person reads the log
       throw err;
     }
   }
 }
 
 function writable(site: Site): Site {
-  if (site.access !== 'write') throw new UserError(`"${site.name}" is read-only. Only the user can allow changes, in WP-Assistent. Do not look for another way.`);
+  if (site.access !== 'write') throw new RefusedError(`"${site.name}" is read-only. Only the user can allow changes, in WP-Assistent. Do not look for another way.`, 'Diese Seite steht auf „Nur lesen“.');
   return site;
 }
 

@@ -41,7 +41,7 @@ klappt, läuft mit denselben Werkzeugen auf der echten Seite.
 │                  │                                                      │
 │ ▸ Seiten         │  test-1        Test    ● Verbunden   WordPress 7.2   │
 │   Medien         │                Änderungen erlaubt                    │
-│   KI verbinden   │  test-2        Test    ● Verbunden   WordPress 7.2   │
+│ Claude verbinden │  test-2        Test    ● Verbunden   WordPress 7.2   │
 │   Protokoll      │                Änderungen erlaubt                    │
 │   Einstellungen  │  Beispielseite Echt    ● Verbunden   3 Updates       │
 │                  │                Nur lesen                             │
@@ -55,12 +55,13 @@ klappt, läuft mit denselben Werkzeugen auf der echten Seite.
 | **Seite verbinden** | Assistent: SSH-Zugang mit Schlüssel oder Passwort angeben, Fingerabdruck des Servers bestätigen, WordPress und WP-CLI suchen, als Test oder Echt einordnen |
 | **Seite im Detail** | Plugins und Themes ansehen, Zugriff auf „Nur lesen“ oder „Änderungen erlaubt“ stellen, Sicherungen ansehen und zurückspielen |
 | **Medien** | Ordner auf dem Rechner freigeben, aus denen Claude Dateien hochladen darf |
-| **KI verbinden** | Claude Desktop und Claude Code finden, verbinden, trennen |
+| **Claude verbinden** | Claude Desktop und Claude Code finden, verbinden, trennen |
 | **Protokoll** | Jeder Befehl mit Zeit, Seite, Ergebnis und zugehöriger Sicherung |
 | **Einstellungen** | Autostart, Anzahl der Sicherungen, Zustand des lokalen Dienstes |
 
 Wie im Worksheet Assistant läuft die App nach dem Schließen des Fensters in der Menüleiste weiter. GNOME zeigt solche
-Symbole nur mit einer Erweiterung; ohne sie öffnet ein erneuter Start der App das Fenster. Die Oberfläche ist deutsch.
+Symbole nur mit einer Erweiterung; ohne sie wird das Fenster beim Schließen nur verkleinert, damit es erreichbar bleibt.
+Die Oberfläche ist deutsch.
 
 ## Technik
 
@@ -81,6 +82,7 @@ apps/
   server/         lokaler Dienst: MCP, SSH, WP-CLI, Medien, Sicherungen, Protokoll
   website/        Website auf GitHub Pages
 dev/wordpress/    WordPress mit SSH in Docker für die Tests
+dev/desktop/      Container mit virtuellem Bildschirm, in dem die fertige App gebaut und benutzt wird
 scripts/          Build der ausführbaren Datei und der App
 docs/
 ```
@@ -181,12 +183,13 @@ Hosters lädt dann beliebige Adressen.
 | Schritt | Ergebnis |
 |---------|----------|
 | **1. Kern (Linux)** | Dienst mit MCP und SSH. Claude installiert ein Plugin und lädt ein Bild auf ein WordPress in Docker, mit Schlüssel und mit Passwort. Bedient wird über die Befehlszeile. |
-| **2. App (Linux) und Website** | Fenster und Menüleiste, Seiten verbinden, Ordner freigeben, KI verbinden, Protokoll. Website auf GitHub Pages. |
-| **3. Echte Seiten** | Sicherung und Zurückspielen in der App, Prüfung mit einer IONOS-Seite |
+| **2. App (Linux) und Website** | Fenster und Menüleiste, Seiten verbinden, Ordner freigeben, Claude verbinden, Protokoll, Sicherungen zurückspielen. Website auf GitHub Pages. |
+| **3. Echte Seiten** | Prüfung mit einer IONOS-Seite und was sich dabei zeigt |
 | **4. macOS und Auslieferung** | Schlüsselbund und Paket für macOS, signierte App, Updates |
 
 Die Regeln für echte Seiten (nur lesen, Sicherung) stecken schon in Schritt 1, weil `wp_write` ohne sie nicht auf echte
-Seiten losgelassen werden darf. Schritt 3 bringt die Oberfläche dafür und den Test beim Hoster.
+Seiten losgelassen werden darf. Die Oberfläche dafür kam mit Schritt 2 gleich mit, Schritt 3 ist damit vor allem der Test
+beim Hoster.
 
 ## Fertig ist die erste Version (Schritte 1 bis 3), wenn
 
@@ -225,3 +228,11 @@ Von Claude getroffen, weil sie offen waren. Bitte beim Lesen prüfen:
   des SSH-Agenten selbst aus der Sitzung.
 - **Ein Pre-Release gibt es nur, wenn alle Tests bestanden sind**, auch die gegen WordPress in Docker.
 - **Der Dienst prüft beim Verbinden, ob die Shell des Servers die Maskierung versteht**, und lehnt sonst ab.
+- **Der Bereich heißt „Claude verbinden“** statt „KI verbinden“, weil die App nur Claude einträgt.
+- **Änderungen auf einer echten Seite erlaubt man erst nach einer Rückfrage**, verbieten geht sofort.
+- **Seiten werden einmal pro Start geprüft**, danach nur auf Klick. Mit einem falschen Passwort wäre sonst jeder Blick auf
+  die Seite eine fehlgeschlagene Anmeldung beim Hoster.
+- **Einträge in Claude zeigen auf die App selbst** (`wp-assistant-app mcp-stdio`), nicht auf den Dienst darin. Beim AppImage
+  liegt der Dienst nach jedem Start an einem anderen Ort.
+- **Pakete:** `.deb` für Debian und Ubuntu ab 22.04, AppImage für andere, dazu ein Archiv nur mit der Befehlszeile, je für
+  x64 und arm64. Veröffentlicht werden genau die Dateien, die der Test vorher installiert und benutzt hat.

@@ -14,7 +14,7 @@ import net from 'node:net';
 import os from 'node:os';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { messageOf, UserError } from './errors.js';
+import { messageOf, RefusedError, UserError } from './errors.js';
 
 const blocked = new net.BlockList();
 for (const [address, prefix] of [
@@ -74,7 +74,7 @@ export async function download(address: string, file: string, opts: DownloadOpti
     }
     if (status !== 200) {
       res.destroy();
-      throw new UserError(`${url.host} answered with status ${status}. The link may have expired: get a new one from the service.`);
+      throw new UserError(`${url.host} answered with status ${status}. The link may have expired: get a new one from the service.`, `${url.host} hat mit Status ${status} geantwortet. Vielleicht ist der Link abgelaufen.`);
     }
     if (Number(res.headers['content-length'] ?? 0) > opts.maxBytes) {
       res.destroy();
@@ -91,15 +91,20 @@ export async function download(address: string, file: string, opts: DownloadOpti
     try {
       await pipeline(res, limit, fs.createWriteStream(file, { mode: 0o600 }), { signal });
     } catch (err) {
-      throw err instanceof UserError ? err : new UserError(`The download from ${url.host} stopped: ${signal.aborted ? 'it took too long' : messageOf(err)}`);
+      throw err instanceof UserError ? err : failed(signal, err, `The download from ${url.host} stopped`, `Der Download von ${url.host} brach ab`);
     }
     return { url, contentType: String(res.headers['content-type'] ?? ''), bytes };
   }
-  throw new UserError('The link leads through too many redirects.');
+  throw new UserError('The link leads through too many redirects.', 'Der Link leitet zu oft weiter.');
 }
 
 export function tooLarge(maxBytes: number): UserError {
-  return new UserError(`The file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB.`);
+  const mb = Math.round(maxBytes / 1024 / 1024);
+  return new UserError(`The file is larger than ${mb} MB.`, `Die Datei ist größer als ${mb} MB.`);
+}
+
+function failed(signal: AbortSignal, err: unknown, what: string, german: string): UserError {
+  return new UserError(`${what}: ${signal.aborted ? 'it took too long' : messageOf(err)}`, `${german}: ${signal.aborted ? 'Es dauerte zu lange' : messageOf(err)}`);
 }
 
 function parse(address: string, opts: DownloadOptions): URL {
@@ -107,16 +112,16 @@ function parse(address: string, opts: DownloadOptions): URL {
   try {
     url = new URL(address);
   } catch {
-    throw new UserError('The link is not a complete address (https://…).');
+    throw new UserError('The link is not a complete address (https://…).', 'Der Link ist keine vollständige Adresse (https://…).');
   }
-  if (url.protocol !== 'https:') throw new UserError('Only https links are allowed.');
-  if (url.username || url.password) throw new UserError('Links with a user name or password are not allowed.');
+  if (url.protocol !== 'https:') throw new RefusedError('Only https links are allowed.', 'Nur Links mit https sind erlaubt.');
+  if (url.username || url.password) throw new RefusedError('Links with a user name or password are not allowed.', 'Links mit Benutzername oder Passwort sind nicht erlaubt.');
   const host = url.hostname.replace(/^\[|\]$/g, '');
   if (net.isIP(host) && (opts.isBlocked ?? isBlockedAddress)(host)) throw internal(host);
   return url;
 }
 
-const internal = (host: string) => new UserError(`${host} is in the own network. Only public addresses are allowed; for files on this computer use "file".`);
+const internal = (host: string) => new RefusedError(`${host} is in the own network. Only public addresses are allowed; for files on this computer use "file".`, `${host} liegt im eigenen Netz. Geladen wird nur von öffentlichen Adressen.`);
 
 function request(url: URL, opts: DownloadOptions, signal: AbortSignal): Promise<IncomingMessage> {
   const isBlocked = opts.isBlocked ?? ((address) => isBlockedAddress(address));
@@ -133,6 +138,6 @@ function request(url: URL, opts: DownloadOptions, signal: AbortSignal): Promise<
   return new Promise((resolve, reject) => {
     const req = https.get(url, { ...opts.tls, lookup: lookup as never, signal, headers: { accept: '*/*', 'user-agent': 'wp-assistant' } }, resolve);
     req.setTimeout(30_000, () => req.destroy(new Error('no answer')));
-    req.on('error', (err) => reject(err instanceof UserError ? err : new UserError(`${url.host} cannot be reached: ${signal.aborted ? 'it took too long' : messageOf(err)}`)));
+    req.on('error', (err) => reject(err instanceof UserError ? err : failed(signal, err, `${url.host} cannot be reached`, `${url.host} ist nicht erreichbar`)));
   });
 }

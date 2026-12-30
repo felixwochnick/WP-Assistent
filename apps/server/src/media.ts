@@ -4,7 +4,7 @@ import type { FileHandle } from 'node:fs/promises';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { UserError } from './errors.js';
+import { RefusedError, UserError } from './errors.js';
 import { download, tooLarge, type DownloadOptions } from './safe-fetch.js';
 
 export const MAX_MEDIA_BYTES = 200 * 1024 * 1024;
@@ -78,12 +78,12 @@ async function open(file: string, name: string, cleanup?: () => Promise<void>): 
   try {
     handle = await fsp.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
     const stat = await handle.stat();
-    if (!stat.isFile()) throw new UserError('This is not a file.');
+    if (!stat.isFile()) throw new UserError('This is not a file.', 'Das ist keine Datei.');
     if (stat.size > MAX_MEDIA_BYTES) throw tooLarge(MAX_MEDIA_BYTES);
     const head = Buffer.alloc(64);
     const { bytesRead } = await handle.read(head, 0, 64, 0);
     const type = mediaType(head.subarray(0, bytesRead));
-    if (!type) throw new UserError(`The content is not a supported media file (${SUPPORTED}).`);
+    if (!type) throw new UserError(`The content is not a supported media file (${SUPPORTED}).`, `Der Inhalt ist keine Datei, die hochgeladen werden kann (${SUPPORTED}).`);
     const opened = handle;
     return {
       ...type,
@@ -158,9 +158,9 @@ export async function listMedia(folders: readonly string[], query = '', limit = 
 
 /** Opens a file from an approved folder. Links that lead out of the folder and hidden files are refused. */
 export async function openLocal(folders: readonly string[], file: string, name?: string): Promise<Media> {
-  if (!folders.length) throw new UserError('No folder on this computer is approved yet. The user has to approve one in WP-Assistent first.');
-  const refused = new UserError(`This file is not in an approved folder. Approved: ${folders.join(', ')}. Only the user can approve more folders, in WP-Assistent.`);
-  if (!path.isAbsolute(file) || file.includes('\0')) throw new UserError('Give the complete path of the file, as list_media_files returns it.');
+  if (!folders.length) throw new RefusedError('No folder on this computer is approved yet. The user has to approve one in WP-Assistent first.', 'Es ist noch kein Ordner freigegeben.');
+  const refused = new RefusedError(`This file is not in an approved folder. Approved: ${folders.join(', ')}. Only the user can approve more folders, in WP-Assistent.`, 'Die Datei liegt nicht in einem freigegebenen Ordner.');
+  if (!path.isAbsolute(file) || file.includes('\0')) throw new UserError('Give the complete path of the file, as list_media_files returns it.', 'Claude hat keinen vollständigen Pfad angegeben.');
   // The same answer whether the file exists or not: Claude must not explore the disk this way.
   const candidate = path.resolve(file);
   if (!folders.some((f) => inside(f, candidate))) throw refused;
@@ -168,7 +168,7 @@ export async function openLocal(folders: readonly string[], file: string, name?:
   try {
     real = await fsp.realpath(candidate);
   } catch {
-    throw new UserError(`The file does not exist: ${file}`);
+    throw new UserError(`The file does not exist: ${file}`, 'Die Datei gibt es nicht.');
   }
   const folder = folders.find((f) => inside(f, real));
   if (!folder || hidden(path.relative(folder, real))) throw refused;
@@ -184,7 +184,7 @@ export async function openRemote(url: string, tempDir: string, name?: string, op
   const file = path.join(dir, 'file');
   try {
     const loaded = await download(url, file, { maxBytes: MAX_MEDIA_BYTES, timeoutMs: 10 * 60_000, ...opts });
-    if (/^text\/html\b/i.test(loaded.contentType)) throw new UserError('The link leads to a web page, not to a file. Use the direct link to the file.');
+    if (/^text\/html\b/i.test(loaded.contentType)) throw new UserError('The link leads to a web page, not to a file. Use the direct link to the file.', 'Der Link führt zu einer Webseite, nicht zu einer Datei.');
     let last = loaded.url.pathname.split('/').at(-1) ?? '';
     try {
       last = decodeURIComponent(last);

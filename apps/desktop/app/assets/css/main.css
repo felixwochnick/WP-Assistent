@@ -1,0 +1,231 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+
+@font-face {
+  font-family: 'Sofia Sans';
+  src: url('@fontsource-variable/sofia-sans/files/sofia-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 1 1000;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Sofia Sans Condensed';
+  src: url('@fontsource-variable/sofia-sans-condensed/files/sofia-sans-condensed-latin-wght-normal.woff2') format('woff2');
+  font-weight: 1 1000;
+  font-display: block;
+}
+
+@font-face {
+  font-family: 'Sometype Mono';
+  src: url('@fontsource-variable/sometype-mono/files/sometype-mono-latin-wght-normal.woff2') format('woff2');
+  font-weight: 400 700;
+  font-display: block;
+}
+
+/* The same key cabinet as on the website (apps/website/app/assets/css/main.css): its greys, the yellow of a key tag. */
+@theme static {
+  --font-sans: 'Sofia Sans', system-ui, sans-serif;
+  --font-display: 'Sofia Sans Condensed', system-ui, sans-serif;
+  --font-mono: 'Sometype Mono', ui-monospace, monospace;
+
+  /* Sofia Sans is small for its size. */
+  --text-xs: 0.8125rem;
+  --text-sm: 0.9375rem;
+
+  --color-steel-50: #f5f7f6;
+  --color-steel-100: #e9eceb;
+  --color-steel-200: #d3d9d6;
+  --color-steel-300: #b9c1bd;
+  --color-steel-400: #96a09c;
+  --color-steel-500: #6b7674;
+  --color-steel-600: #4f5a5b;
+  --color-steel-700: #3f494c;
+  --color-steel-800: #31383c;
+  --color-steel-900: #23292c;
+  --color-steel-950: #181c1e;
+
+  --color-signal-50: #fff8e1;
+  --color-signal-100: #ffedb3;
+  --color-signal-200: #ffe080;
+  --color-signal-300: #ffd24d;
+  --color-signal-400: #ffc21a;
+  --color-signal-500: #f0ae00;
+  --color-signal-600: #c78a00;
+  --color-signal-700: #966600;
+  --color-signal-800: #6b4900;
+  --color-signal-900: #453000;
+  --color-signal-950: #291c00;
+
+  /* Key tags: a test site that may be changed, any site that is only read, a live site that may be changed */
+  --color-tag-test: #2c9a63;
+  --color-tag-read: #d2402f;
+  --color-tag-write: #ffc21a;
+}
+
+:root {
+  --ui-primary: var(--color-steel-900); /* yellow writing would be unreadable on the light grey */
+  --ui-success: #1d7648;
+  --ui-warning: #8a5a00;
+  --ui-error: #b32d1f;
+  --ui-bg: #fff;
+  --ui-bg-muted: var(--color-steel-50);
+  --ui-bg-elevated: var(--color-steel-100);
+  --ui-bg-accented: var(--color-steel-200);
+  --ui-border: var(--color-steel-200);
+  --ui-border-accented: var(--color-steel-400);
+  --ui-text-highlighted: #1b2022;
+  --ui-text: #2b3235;
+  --ui-text-toned: #3f494c;
+  --ui-text-muted: #4b5557;
+  --ui-text-dimmed: #5f6a69;
+  --ui-radius: 0.25rem;
+  --cabinet: var(--color-steel-200);
+  --rail: var(--color-steel-500);
+  --hook: var(--color-steel-900);
+}
+
+.dark {
+  --ui-primary: var(--color-signal-400);
+  --ui-success: #6fd3a0;
+  --ui-warning: #ffc21a;
+  --ui-error: #ff9a8c;
+  --ui-bg: var(--color-steel-900);
+  --ui-bg-muted: #2a3135;
+  --ui-bg-elevated: var(--color-steel-800);
+  --ui-bg-accented: var(--color-steel-700);
+  --ui-border: #434d50;
+  --ui-border-accented: #6b7674;
+  --ui-text-highlighted: #f5f7f6;
+  --ui-text: #dbe0de;
+  --ui-text-toned: #c6cecb;
+  --ui-text-muted: #b1bbb7;
+  --ui-text-dimmed: #a3aeaa;
+  --cabinet: #3a4347;
+  --hook: var(--color-steel-100);
+}
+
+/* A desktop app, not a web page: no text selection on chrome, default cursor. */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+input,
+textarea,
+pre,
+code,
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* For people who have asked their system for less motion. The end of an animation still counts: dialogs wait for it. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer base {
+  h1,
+  h2,
+  h3 {
+    color: var(--ui-text-highlighted);
+  }
+
+  h1,
+  h2 {
+    font-family: var(--font-display);
+    font-weight: 750;
+  }
+
+  code,
+  pre {
+    font-variant-ligatures: none;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: 2px;
+  }
+}
+
+/*
+ * The key cabinet: sites hang on a rail as key tags. The colour of a tag says what Claude may do (always with words next
+ * to it), and choosing the access of a site takes its tag off the hook.
+ */
+@layer components {
+  .cabinet {
+    border-radius: 0.75rem;
+    background: var(--cabinet);
+  }
+
+  /* A piece of the rail with one hook. Cells next to each other make one rail. */
+  .hook-cell {
+    position: relative;
+    display: flex;
+    justify-content: center;
+    padding: 0.375rem 0.5rem 1.25rem;
+  }
+
+  .hook-cell::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 0.625rem;
+    background: var(--rail);
+  }
+
+  /* The hook goes through the hole of the tag. */
+  .hook-cell::after {
+    content: '';
+    position: absolute;
+    top: 0.25rem;
+    left: calc(50% - 0.1875rem);
+    width: 0.375rem;
+    height: 1.0625rem;
+    border-radius: 0.1875rem;
+    background: var(--hook);
+  }
+
+  .tag {
+    position: relative;
+    width: 100%;
+    margin-top: 1.25rem;
+    padding: 0.4375rem;
+    border-radius: 0.875rem;
+    background: var(--tag);
+  }
+
+  /* The loop with the hole */
+  .tag::before {
+    content: '';
+    position: absolute;
+    top: -1.25rem;
+    left: calc(50% - 1.125rem);
+    width: 2.25rem;
+    height: 1.25rem;
+    border-radius: 1.125rem 1.125rem 0 0;
+    background: radial-gradient(circle at 50% 0.8125rem, transparent 0.4375rem, var(--tag) 0.5rem);
+  }
+
+  /* The paper in the tag is white in dark mode as well. */
+  .tag-paper {
+    height: 100%;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    background: #fff;
+    color: #1b2022;
+  }
+
+  .tag:focus-visible,
+  .hook-cell:has(:focus-visible) .tag {
+    outline: 3px solid var(--ui-primary);
+    outline-offset: 3px;
+  }
+}

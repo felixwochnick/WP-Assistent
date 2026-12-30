@@ -3,14 +3,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
 import { parseArgs } from 'node:util';
+import { runApp, takeSecret } from './app-mode.js';
 import { ASKPASS_ENV, runAskpass } from './askpass.js';
 import { Assistant } from './assistant.js';
 import type { SiteInput } from './config.js';
 import { Connector } from './connector.js';
-import { completeEnvironment } from './environment.js';
-import { messageOf, UserError } from './errors.js';
+import { completeEnvironment, locations } from './environment.js';
+import { germanOf, UserError } from './errors.js';
 import { systemKeyring } from './keyring.js';
-import { self } from './launch.js';
+import { launcher, self } from './launch.js';
 import { approvableFolder } from './media.js';
 import { createFolders, resolvePaths } from './paths.js';
 import { AlreadyRunning, startService } from './service.js';
@@ -115,18 +116,20 @@ export async function main(argv: readonly string[]): Promise<number> {
   const terminal = new Terminal();
   try {
     if (command === 'mcp-stdio') {
-      await runStdio(paths, [...self(), 'serve', '--background']);
+      await runStdio(paths, [...launcher(), 'serve', '--background']);
       return -1; // runs until Claude closes the connection
     }
     if (command === 'mcp-config') {
-      const [program, ...args] = [...self(), 'mcp-stdio'];
-      // Claude Desktop does not pass these on, and without them the program would look for its files in another place.
-      const env = Object.fromEntries(['WP_ASSISTANT_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'].flatMap((n) => (process.env[n] ? [[n, process.env[n]]] : [])));
-      print(JSON.stringify({ mcpServers: { 'wp-assistant': { command: program, args, ...(Object.keys(env).length ? { env } : {}) } } }, null, 2));
+      const [program, ...args] = [...launcher(), 'mcp-stdio'];
+      print(JSON.stringify({ mcpServers: { 'wp-assistant': { command: program, args, ...locations() } } }, null, 2));
       return 0;
     }
 
     const assistant = new Assistant({ paths, askpass: [...self(), 'askpass'] });
+    if (command === '--app') {
+      await runApp({ paths, assistant, keyring: systemKeyring(), secret: takeSecret(process.env), input: process.stdin, emit: (event) => print(JSON.stringify(event)) });
+      return 0;
+    }
     if (command === 'serve') {
       const service = await startService(paths, assistant, argv.includes('--background') ? { idleMinutes: 30 } : {});
       for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, () => void service.stop());
@@ -267,7 +270,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       default: {
         if (command === 'log') {
           for (const e of assistant.journal.list(Number(positionals[0]) || 30)) {
-            print(`${time(e.time)}\t${e.site}\t${e.ok ? 'ok' : 'Fehler'}\t${e.action} ${e.args.join(' ')}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${e.error}` : ''}`);
+            print(`${time(e.time)}\t${e.site}\t${e.ok ? 'ok' : e.refused ? 'abgelehnt' : 'Fehler'}\t${e.action} ${e.args.join(' ')}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${e.error}` : ''}`);
           }
           return 0;
         }
@@ -275,7 +278,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       }
     }
   } catch (err) {
-    process.stderr.write(`${err instanceof UserError || (err as { code?: string }).code?.startsWith('ERR_PARSE_ARGS') ? messageOf(err) : (err as Error)?.stack ?? err}\n`);
+    process.stderr.write(`${err instanceof UserError || (err as { code?: string }).code?.startsWith('ERR_PARSE_ARGS') ? germanOf(err) : (err as Error)?.stack ?? err}\n`);
     return err instanceof AlreadyRunning ? 3 : 1;
   } finally {
     terminal.close();

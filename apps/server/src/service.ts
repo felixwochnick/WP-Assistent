@@ -10,7 +10,7 @@ import type { Assistant } from './assistant.js';
 import { UserError } from './errors.js';
 import { tryLock } from './lock.js';
 import { writeFileAtomic, type Paths } from './paths.js';
-import { buildServer } from './server.js';
+import { buildServer, closeServer } from './server.js';
 import { VERSION } from './version.js';
 
 export interface ServiceAddress {
@@ -65,7 +65,8 @@ export async function startService(paths: Paths, assistant: Assistant, opts: { i
     const app = buildServer({ assistant, token, onStop: () => void stop() });
     let active = 0;
     let last = Date.now();
-    app.addHook('onRequest', async (_req, reply) => {
+    app.addHook('onRequest', async (req, reply) => {
+      if (req.url === '/health') return; // programs look whether it is there, e.g. the window every few seconds
       active++;
       reply.raw.once('close', () => {
         active--;
@@ -83,7 +84,8 @@ export async function startService(paths: Paths, assistant: Assistant, opts: { i
       (stopping ??= (async () => {
         clearInterval(timer);
         fs.rmSync(addressFile(paths), { force: true });
-        await app.close();
+        await closeServer(app);
+        await assistant.settled(); // a change goes on when the one who asked for it is gone
         for (const site of assistant.config.read().sites) await assistant.ssh.close(site);
         unlock();
         done();

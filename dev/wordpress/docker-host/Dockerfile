@@ -6,5 +6,6 @@ RUN apt-get update \
 # Where Homebrew puts it: not in PATH for a login without an interactive shell, as on macOS.
 COPY --from=docker:27 /usr/local/bin/docker /opt/homebrew/bin/docker
 RUN useradd --create-home --shell /usr/bin/fish admin
+RUN sed -i '/pam_limits/d' /etc/pam.d/sshd # see ../site/Dockerfile
 COPY start.sh /usr/local/bin/start.sh
 CMD ["bash", "/usr/local/bin/start.sh"]
