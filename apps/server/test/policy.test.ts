@@ -29,7 +29,7 @@ test('reading allows only the listed commands', () => {
   ]) checkArgs(args, 'read');
   for (const args of [
     ['plugin', 'install', 'x'], ['config', 'get'], ['eval', 'echo 1;'], ['db', 'query', 'SELECT 1'], ['option'], ['post', 'meta', 'update', '1', 'a', 'b'],
-    ['Plugin', 'list'], ['plugin list'], ['db', 'export'], ['cli', 'update'],
+    ['Plugin', 'list'], ['plugin list'], ['db', 'export'], ['db', 'search', 'x'], ['cli', 'update'],
   ]) refused(args, 'read', /wp_write/);
 });
 
@@ -38,7 +38,19 @@ test('reading refuses options that run code or change how arguments are read', (
     refused(['plugin', 'list', option], 'read', /not allowed/);
     refused([option, 'plugin', 'list'], 'read', /not allowed/);
   }
-  refused(['user', 'list', '--fields=user_login,user_pass'], 'read', /password/);
+});
+
+test('reading shows no password hashes, sessions or application passwords', () => {
+  for (const args of [
+    ['user', 'list', '--fields=user_login,user_pass'], ['user', 'list', '--fields=login, pass'], ['user', 'get', '1', '--field=pass'], ['user', 'get', '1', '--field=user_activation_key'],
+    ['user', 'get', '1', '--fields=data'], ['user', 'get', '1', '--field'],
+  ]) refused(args, 'read', /does not show/);
+  for (const args of [['user', 'meta', 'list', '1'], ['user', 'meta', 'list', '1', '--fields=meta_value']]) refused(args, 'read', /Name the values/);
+  for (const args of [['user', 'meta', 'list', '1', '--keys=nickname,session_tokens'], ['user', 'meta', 'get', '1', '_application_passwords'], ['user', 'meta', 'get', '1', 'session_tokens']]) refused(args, 'read', /passwords, keys or sessions/);
+  for (const args of [
+    ['user', 'list'], ['user', 'list', '--role=editor', '--fields=ID,user_login,display_name,user_email,roles'], ['user', 'get', 'eva', '--field=email'], ['user', 'meta', 'get', '1', 'nickname'],
+    ['user', 'meta', 'list', '1', '--keys=nickname,description'], ['user', 'list-caps', '1'],
+  ]) checkArgs(args, 'read');
 });
 
 test('writing allows everything else, but needs a command', () => {
@@ -47,6 +59,8 @@ test('writing allows everything else, but needs a command', () => {
   refused([], 'write', /command/);
   refused(['--quiet'], 'write', /command/);
   refused(['post', 'create', `--post_content=${'x'.repeat(120_000)}`], 'write', /stdin/);
+  refused(['post', 'create', `--post_content=${'ä'.repeat(70_000)}`], 'write', /stdin/);
+  refused(['post', 'create', ...Array.from({ length: 30 }, () => 'x'.repeat(5000))], 'write', /stdin/);
 });
 
 test('secrets do not reach the log', () => {
@@ -54,5 +68,10 @@ test('secrets do not reach the log', () => {
   assert.deepEqual(maskSecrets(['option', 'update', 'stripe_secret_key', 'sk_live_1']), ['option', 'update', 'stripe_secret_key', '***']);
   assert.deepEqual(maskSecrets(['option', 'patch', 'update', 'smtp', 'password', 'geheim']), ['option', 'patch', 'update', 'smtp', 'password', '***']);
   assert.deepEqual(maskSecrets(['config', 'set', 'DB_PASSWORD', 'geheim', '--raw']), ['config', 'set', 'DB_PASSWORD', '***', '--raw']);
-  assert.deepEqual(maskSecrets(['option', 'update', 'blogname', 'Mein Blog']), ['option', 'update', 'blogname', 'Mein Blog']);
+  for (const name of ['NONCE_KEY', 'AUTH_SALT', 'mailchimp_key', 'apiKey', 'smtp_pwd']) assert.deepEqual(maskSecrets(['config', 'set', name, 'geheim']), ['config', 'set', name, '***']);
+  assert.deepEqual(maskSecrets(['option', 'update', 'wp_mail_smtp', '{"mail":{"from":"a@b.de"},"smtp":{"pass":"geheim","port":25}}', '--format=json']), [
+    'option', 'update', 'wp_mail_smtp', '{"mail":{"from":"a@b.de"},"smtp":{"pass":"***","port":25}}', '--format=json',
+  ]);
+  assert.deepEqual(maskSecrets(['x', 'y', '--data={"token":"geheim"}', '{"pass":"gehei']), ['x', 'y', '--data={"token":"***"}', '***']);
+  for (const args of [['option', 'update', 'blogname', 'Mein Blog'], ['post', 'create', '--post_author=3', '--post_title=Monkey']]) assert.deepEqual(maskSecrets(args), args);
 });

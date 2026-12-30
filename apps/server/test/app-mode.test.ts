@@ -73,6 +73,18 @@ test('Claude was started first: the window works, and takes the service over aft
   assert.notEqual((await findService(paths))!.token, background.token);
 });
 
+test('a background service of an older version makes room at once', async (t) => {
+  const home = tempDir(t);
+  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
+  const old = await startService(paths, new Assistant({ paths, askpass: ['false'] }));
+  const file = path.join(paths.runtime, 'service.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), version: '0.0.9' }));
+  const { value } = await startApp(t, home);
+  await old.stopped;
+  for (let i = 0; i < 60 && !(await findService(paths)); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepEqual((await value('state')).service, { running: true, background: false });
+});
+
 test('quitting waits for a change that is running, and Claude gets its answer', async (t) => {
   const { assistant, paths, quit, ended } = await startApp(t);
   assistant.config.update((c) => c.sites.push(shop));
@@ -121,6 +133,8 @@ test('sites, folders and settings through the window', async (t) => {
   assistant.config.update((c) => c.sites.push({ ...shop, kind: 'live', access: 'read' }));
   await value('site-access', { site: 'shop', access: 'write' });
   assert.equal((await value('state')).sites[0].access, 'write');
+  assert.equal((await value('site-kind', { site: 'shop', kind: 'test' })).access, 'write');
+  assert.equal((await value('site-kind', { site: 'shop', kind: 'live' })).access, 'read');
   await value('site-password', { site: 'shop', password: 'geheim' });
   assert.equal(passwords.get('shop'), 'geheim');
   assert.ok(!JSON.stringify(await value('state')).includes('geheim'));
@@ -154,8 +168,8 @@ test('problems are explained in German, with a way out', async (t) => {
   assert.match((await error('gibtsnicht', {})).error, /Unbekannte Anfrage/);
   assert.match((await error('constructor', {})).error, /Unbekannte Anfrage/);
   assert.match((await error('site-access', { site: 'x', access: 'root' })).error, /Ungültige Anfrage/);
-  assert.match((await error('connect-scan', { name: ' ', ssh: { host: 'a', auth: 'key' } })).error, /Der Name ist nicht gültig/);
-  assert.match((await error('connect-scan', { name: 'x', ssh: { host: '-oProxyCommand=x', port: 0, auth: 'key' } })).error, /Der Server und der Port sind nicht gültig/);
+  assert.match((await error('connect-scan', { name: ' ', ssh: { host: 'a', auth: 'key' } })).error, /Nicht gültig: der Name\./);
+  assert.match((await error('connect-scan', { name: 'x', ssh: { host: '-oProxyCommand=x', port: 0, auth: 'key' } })).error, /Nicht gültig: der Server .*, der Port\./);
   assert.match((await error('connect-scan', { name: 'x', ssh: { host: 'a', auth: 'key', identityFile: '~/gibt/es/nicht' } })).error, /Schlüsseldatei gibt es nicht/);
   assert.match((await error('connect-login', { id: 'x', fingerprint: 'y' })).error, /noch einmal/);
   assistant.config.update((c) => c.sites.push({ ...shop, ssh: { host: '127.0.0.1', port: 1, auth: 'key' } }));

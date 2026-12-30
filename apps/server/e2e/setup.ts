@@ -8,13 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { Assistant, type AssistantOptions } from '../src/assistant.js';
 import { newSite, type Site } from '../src/config.js';
 import { systemKeyring } from '../src/keyring.js';
+import { tryLock } from '../src/lock.js';
 import { createFolders, resolvePaths, type Paths } from '../src/paths.js';
 
 interface Access { host: string; port: number; user: string; keyFile: string }
 export interface Instance {
   url: string;
   wpPath: string;
-  site: Access & { password: string };
+  /** kbdPort: here the server words the password question itself (keyboard-interactive). */
+  site: Access & { kbdPort: number; password: string };
   dockerHost: Access & { container: string };
 }
 if (!process.env.WPA_INSTANCE) throw new Error('start the tests with: pnpm test:e2e');
@@ -73,6 +75,24 @@ export const dockerSite = (id: string, kind: Site['kind'] = 'test'): Site => {
     docker: { command: '/opt/homebrew/bin/docker', container, user: 'www-data' },
   });
 };
+
+/**
+ * WordPress keeps the names of all active plugins in one option, and of two activations at the same moment one gets lost.
+ * The program works on a site step by step; here several test files have the same WordPress as their site.
+ */
+export async function activating<T>(change: () => Promise<T>): Promise<T> {
+  for (;;) {
+    const release = tryLock(path.join(process.env.WPA_SESSION!, 'plugins.lock'));
+    if (!release) await new Promise((r) => setTimeout(r, 50));
+    else {
+      try {
+        return await change();
+      } finally {
+        release();
+      }
+    }
+  }
+}
 
 /** Runs something in the WordPress container, past the program under test. */
 export const inContainer = (...args: string[]): string => execFileSync('docker', ['exec', instance.dockerHost.container, ...args], { encoding: 'utf8' });

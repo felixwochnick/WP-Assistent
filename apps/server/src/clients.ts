@@ -11,6 +11,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { locations } from './environment.js';
 import { messageOf, UserError } from './errors.js';
 import { run } from './process.js';
 
@@ -108,7 +109,12 @@ export class Clients {
     if (!now.installed) throw new UserError(`${now.name} wurde auf diesem Computer nicht gefunden.`);
     if (now.state === 'error') throw new UserError(now.detail!);
     if (now.state === 'connected') return;
-    if (id === 'claude-desktop') return this.editDesktop((old) => ({ ...withoutTransport(old), command: this.ctx.stdio[0], args: this.ctx.stdio.slice(1) }));
+    if (id === 'claude-desktop') {
+      const { env } = locations(this.env);
+      return this.editDesktop((old) => ({
+        ...withoutTransport(old), command: this.ctx.stdio[0], args: this.ctx.stdio.slice(1), ...(env ? { env: { ...(isObject(old.env) ? old.env : {}), ...env } } : {}),
+      }));
+    }
     // "add" refuses a name that exists
     if (now.state !== 'off') await this.code(['mcp', 'remove', '--scope', 'user', ENTRY]);
     await this.code(['mcp', 'add', '--scope', 'user', ENTRY, '--', ...this.ctx.stdio]);

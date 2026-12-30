@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import https from 'node:https';
 import type { IncomingMessage } from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { messageOf, UserError } from './errors.js';
@@ -25,9 +26,21 @@ for (const [address, prefix] of [
   ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8],
 ] as const) blocked.addSubnet(address, prefix, 'ipv6');
 
+/** The networks this computer is in: with IPv6, devices at home have public addresses. */
+function ownNetworks(interfaces: ReturnType<typeof os.networkInterfaces>): net.BlockList {
+  const own = new net.BlockList();
+  for (const { address, cidr, family } of Object.values(interfaces).flatMap((i) => i ?? [])) {
+    const type = family === 'IPv4' ? 'ipv4' : 'ipv6';
+    if (cidr) own.addSubnet(address.split('%')[0]!, Number(cidr.split('/')[1]), type);
+    else own.addAddress(address.split('%')[0]!, type);
+  }
+  return own;
+}
+
 /** True for addresses that must not be contacted. */
-export function isBlockedAddress(address: string): boolean {
+export function isBlockedAddress(address: string, interfaces = os.networkInterfaces()): boolean {
   const family = net.isIP(address);
+  if (family && !address.includes('%') && ownNetworks(interfaces).check(address, family === 4 ? 'ipv4' : 'ipv6')) return true;
   if (family === 4) return blocked.check(address, 'ipv4');
   if (family !== 6 || address.includes('%')) return true;
   // IPv4 inside IPv6 (::ffff:127.0.0.1): never needed, so all forms are refused instead of decoded.
@@ -106,7 +119,7 @@ function parse(address: string, opts: DownloadOptions): URL {
 const internal = (host: string) => new UserError(`${host} is in the own network. Only public addresses are allowed; for files on this computer use "file".`);
 
 function request(url: URL, opts: DownloadOptions, signal: AbortSignal): Promise<IncomingMessage> {
-  const isBlocked = opts.isBlocked ?? isBlockedAddress;
+  const isBlocked = opts.isBlocked ?? ((address) => isBlockedAddress(address));
   const lookup = (host: string, options: dns.LookupOptions, callback: (err: Error | null, address: string | dns.LookupAddress[], family?: number) => void) => {
     dns.lookup(host, { ...options, all: true }, (err, found) => {
       if (err) return callback(err, '');

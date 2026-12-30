@@ -9,15 +9,14 @@ import { z } from 'zod';
 import type { Assistant } from './assistant.js';
 import type { Autostart } from './autostart.js';
 import type { Clients } from './clients.js';
-import { siteSchema, type SiteInput } from './config.js';
-import { Connector, containerUser } from './connector.js';
+import { siteSchema } from './config.js';
+import { Connector, typed } from './connector.js';
 import { germanOf, UserError } from './errors.js';
 import type { Keyring } from './keyring.js';
 import { approvableFolder } from './media.js';
 import type { Paths } from './paths.js';
 import { SshError, type Login, type SshProblem } from './ssh.js';
 import { VERSION } from './version.js';
-import type { Found } from './wordpress.js';
 
 export interface ApiContext {
   paths: Paths;
@@ -39,34 +38,16 @@ const site = z.object({ site: z.string() });
 const pending = z.object({ id: z.string() });
 const docker = z.object({ command: z.string(), container: z.string() });
 
-/** Names of the fields in the form, for messages about what was typed. */
-const FIELDS: Record<string, string> = {
-  host: 'der Server', port: 'der Port', user: 'der Benutzer', identityFile: 'die Schlüsseldatei', name: 'der Name', path: 'der Ordner', command: 'das Programm', container: 'der Container',
-};
-
-/** Checks what was typed before it gets to the parts of the program that expect valid data. */
-function typed<T>(schema: z.ZodType<T>, value: unknown): T {
-  const r = schema.safeParse(value);
-  if (r.success) return r.data;
-  const names = [...new Set(r.error.issues.map((i) => FIELDS[String(i.path.findLast((p) => typeof p === 'string'))] ?? 'eine Angabe'))];
-  const text = names.join(' und ');
-  throw new UserError(`${text[0]!.toUpperCase()}${text.slice(1)} ${names.length > 1 ? 'sind' : 'ist'} nicht gültig.`);
-}
-
 const atHome = (file: string) => file.replace(/^~(?=\/|$)/, os.homedir());
 
 export function createApi({ paths, assistant, keyring, clients, autostart, service }: ApiContext) {
   const connector = new Connector(assistant, keyring);
   /** Sites that are being connected. */
-  const open = new Map<string, { name: string; login: Login; installations: Found['installations'] }>();
+  const open = new Map<string, { name: string; login: Login }>();
   const opened = (id: string) => {
     const entry = open.get(id);
     if (!entry) throw new UserError('Das Verbinden wurde unterbrochen. Beginne bitte noch einmal.');
     return entry;
-  };
-  const found = <T extends Found>(id: string, result: T): T => {
-    opened(id).installations = result.installations;
-    return result;
   };
   const { config } = assistant;
 
@@ -86,6 +67,7 @@ export function createApi({ paths, assistant, keyring, clients, autostart, servi
       config.site(i.site);
       config.update((c) => (c.sites.find((s) => s.id === i.site)!.access = i.access));
     }),
+    'site-kind': action(site.extend({ kind: z.enum(['test', 'live']) }), (i) => connector.setKind(i.site, i.kind)),
     'site-password': action(site.extend({ password: z.string().min(1) }), (i) => connector.setPassword(i.site, i.password)),
     'site-remove': action(site.extend({ backups: z.boolean() }), (i) => connector.remove(i.site, i.backups)),
     'key-scan': action(site, async (i) => {
@@ -107,24 +89,17 @@ export function createApi({ paths, assistant, keyring, clients, autostart, servi
       if (ssh.identityFile && !fs.existsSync(ssh.identityFile)) throw new UserError(`Die Schlüsseldatei gibt es nicht: ${ssh.identityFile}`);
       const login: Login = { id: connector.freeId(name), ssh };
       const { fingerprint, type } = await connector.scan(login);
-      open.set(login.id, { name, login, installations: [] });
+      open.set(login.id, { name, login });
       return { id: login.id, fingerprint, type };
     }),
-    'connect-login': action(pending.extend({ fingerprint: z.string(), password: z.string().optional() }), async (i) =>
-      found(i.id, await connector.login(opened(i.id).login, i.fingerprint, i.password)),
-    ),
-    'connect-look': action(pending.extend({ docker }), async (i) => found(i.id, await connector.look(opened(i.id).login, i.docker))),
+    'connect-login': action(pending.extend({ fingerprint: z.string(), password: z.string().optional() }), (i) => connector.login(opened(i.id).login, i.fingerprint, i.password)),
+    'connect-look': action(pending.extend({ docker }), (i) => connector.look(opened(i.id).login, i.docker)),
     'connect-finish': action(
       pending.extend({ kind: z.enum(['test', 'live']), path: z.string(), command: z.string(), docker: docker.optional() }),
       async (i) => {
-        const { name, login, installations } = opened(i.id);
-        const folder = i.path.trim().replace(/(?<=.)\/+$/, '');
-        const input: SiteInput = {
-          ...login, name, kind: i.kind, wp: { path: folder, command: i.command.trim().split(/\s+/) },
-          ...(i.docker ? { docker: { ...i.docker, ...containerUser(installations, folder) } } : {}),
-        };
-        typed(siteSchema.omit({ access: true }), input);
-        const done = await connector.finish(input);
+        const { name, login } = opened(i.id);
+        const wp = { path: i.path.trim(), command: i.command.trim().split(/\s+/) };
+        const done = await connector.finish({ ...login, name, kind: i.kind, wp, ...(i.docker ? { docker: i.docker } : {}) });
         open.delete(i.id);
         return done;
       },

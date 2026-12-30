@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ASKPASS_ENV, type AskpassTarget } from './askpass.js';
+import { ASKPASS_ENV, REASONS, type AskpassTarget } from './askpass.js';
 import type { Site } from './config.js';
 import { UserError } from './errors.js';
 import type { Paths } from './paths.js';
@@ -146,8 +146,9 @@ export class Ssh {
     } finally {
       fs.rmSync(ticket, { force: true });
     }
-    // 255 is ssh's own code for problems, but PHP uses it as well: only ssh's messages count.
-    const problem = r.code === 255 ? problemIn(r.stderr) : null;
+    // 255 is ssh's own code for problems, but PHP uses it as well: only ssh's messages count. No code at all: the helper
+    // had no answer (any more) and stopped ssh.
+    const problem = r.code === 255 ? problemIn(r.stderr) : r.code === null && !r.timedOut && /^wp-assistant: /m.test(r.stderr) ? 'login' : null;
     if (problem) throw new SshError(problem, explain(problem, login, r.stderr));
     return r;
   }
@@ -219,8 +220,9 @@ function explain(problem: SshProblem, { ssh }: Login, stderr: string): string {
     case 'host-unknown':
       return `Der Server ${server} ist noch nicht bestätigt. Vergleiche seinen Fingerabdruck und bestätige ihn.`;
     case 'login':
-      if (helper === 'no password stored') return `Für ${server} ist kein Passwort im Schlüsselbund gespeichert.`;
-      if (helper && ssh.auth === 'password') return `Die Anmeldung bei ${server} ist fehlgeschlagen: ${helper}`;
+      if (helper === REASONS.missing) return `Für ${server} ist kein Passwort im Schlüsselbund gespeichert.`;
+      if (helper === REASONS.question) return `Der Server ${server} fragt bei der Anmeldung nach mehr als dem Passwort, z. B. nach einem Code. Das geht hier nicht. Nutze einen SSH-Schlüssel.`;
+      if (helper && helper !== REASONS.refused && ssh.auth === 'password') return `Die Anmeldung bei ${server} ist fehlgeschlagen: ${helper}`;
       return ssh.auth === 'password'
         ? `Der Server ${server} hat das Passwort abgelehnt.`
         : `Der Server ${server} hat keinen deiner SSH-Schlüssel angenommen. Ist der Schlüssel dort hinterlegt und im SSH-Agent geladen?`;

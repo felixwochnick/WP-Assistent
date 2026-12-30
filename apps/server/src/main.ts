@@ -4,10 +4,11 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { parseArgs } from 'node:util';
 import { runApp, takeSecret } from './app-mode.js';
-import { runAskpass } from './askpass.js';
+import { ASKPASS_ENV, runAskpass } from './askpass.js';
 import { Assistant } from './assistant.js';
 import type { SiteInput } from './config.js';
-import { Connector, containerUser } from './connector.js';
+import { Connector } from './connector.js';
+import { completeEnvironment, locations } from './environment.js';
 import { germanOf, UserError } from './errors.js';
 import { systemKeyring } from './keyring.js';
 import { launcher, self } from './launch.js';
@@ -22,11 +23,12 @@ const HELP = `WP-Assistent ${VERSION} – verbindet Claude mit deinen WordPress-
 
 Seiten
   wp-assistant site add <Name> --host <Server> [--user <Benutzer>] [--port <Port>]
-                               [--password | --key <Datei>] [--live]
+                               [--password | --key <Datei>] [--test | --live]
                                [--container <Name>] [--path <Ordner>] [--wp <Programm>]
   wp-assistant site list
   wp-assistant site test <Seite>              Verbindung prüfen, Versionen und Updates zeigen
   wp-assistant site access <Seite> read|write nur lesen oder Änderungen erlauben
+  wp-assistant site kind <Seite> test|live    als Test oder Echt einordnen (Echt: Sicherung vor jeder Änderung)
   wp-assistant site password <Seite>          neues Passwort in den Schlüsselbund legen
   wp-assistant site trust <Seite>             neuen Fingerabdruck des Servers bestätigen
   wp-assistant site remove <Seite> [--backups]  Seite trennen (--backups: auch ihre Sicherungen löschen)
@@ -102,11 +104,14 @@ export async function main(argv: readonly string[]): Promise<number> {
     const r = await runAskpass(argv[1] ?? '', process.env, systemKeyring());
     if (r.error) process.stderr.write(`${r.error}\n`);
     process.stdout.write(r.out);
+    // Started by ssh (never by hand): without an answer ssh must not go on, see runAskpass.
+    if (r.code !== 0 && process.env[ASKPASS_ENV]) process.kill(process.ppid, 'SIGTERM');
     return r.code;
   }
   if (['version', '--version'].includes(command)) return print(VERSION), 0;
   if (['help', '--help', '-h'].includes(command)) return process.stdout.write(HELP), 0;
 
+  completeEnvironment(process.env);
   const paths = createFolders(resolvePaths());
   const terminal = new Terminal();
   try {
@@ -116,7 +121,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     }
     if (command === 'mcp-config') {
       const [program, ...args] = [...launcher(), 'mcp-stdio'];
-      print(JSON.stringify({ mcpServers: { 'wp-assistant': { command: program, args } } }, null, 2));
+      print(JSON.stringify({ mcpServers: { 'wp-assistant': { command: program, args, ...locations() } } }, null, 2));
       return 0;
     }
 
@@ -137,7 +142,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       args: argv.slice(1),
       allowPositionals: true,
       options: {
-        host: { type: 'string' }, user: { type: 'string' }, port: { type: 'string' }, key: { type: 'string' }, password: { type: 'boolean' }, live: { type: 'boolean' },
+        host: { type: 'string' }, user: { type: 'string' }, port: { type: 'string' }, key: { type: 'string' }, password: { type: 'boolean' }, live: { type: 'boolean' }, test: { type: 'boolean' },
         container: { type: 'string' }, path: { type: 'string' }, wp: { type: 'string' }, fingerprint: { type: 'string' }, backups: { type: 'boolean' }, yes: { type: 'boolean' },
       },
     });
@@ -153,18 +158,20 @@ export async function main(argv: readonly string[]): Promise<number> {
     switch (`${command} ${action}`) {
       case 'site add': {
         const title = need(name, 'Der Name der Seite');
+        if (values.live && values.test) throw new UserError('Gib entweder --test oder --live an.');
         const login = {
           id: connector.freeId(title),
           ssh: {
             host: need(values.host, '--host'),
             ...(values.user ? { user: values.user } : {}),
-            ...(values.port ? { port: Number(values.port) } : {}),
+            ...(values.port === undefined ? {} : { port: Number(values.port) }),
             auth: values.password ? ('password' as const) : ('key' as const),
             ...(values.key ? { identityFile: path.resolve(values.key) } : {}),
           },
         };
         const key = await connector.scan(login);
         if (!(await confirmKey(key))) throw new UserError('Nicht bestätigt, es wurde nichts gespeichert.');
+        const live = values.live || (!values.test && !(await terminal.confirm('Ist das eine reine Testseite, auf der nichts verloren gehen kann?')));
         const password = values.password ? await terminal.password('SSH-Passwort: ') : undefined;
         const found = await connector.login(login, key.fingerprint, password);
         try {
@@ -181,8 +188,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           if (!folder) throw new UserError('WordPress wurde nicht gefunden. Gib den Ordner mit --path an.');
           const program = values.wp ?? wp[0];
           if (!program) throw new UserError('WP-CLI wurde nicht gefunden. Installiere es auf dem Server oder gib es mit --wp an.');
-          if (docker) docker = { ...docker, ...containerUser(installations, folder) };
-          const { site, check } = await connector.finish({ ...login, name: title, kind: values.live ? 'live' : 'test', wp: { path: folder, command: [program] }, ...(docker ? { docker } : {}) });
+          const { site, check } = await connector.finish({ ...login, name: title, kind: live ? 'live' : 'test', wp: { path: folder, command: [program] }, ...(docker ? { docker } : {}) });
           print(`„${site.name}“ ist verbunden (${site.id}): WordPress ${check.version}, ${check.url}`);
           print(site.access === 'read' ? `Claude darf nur lesen. Änderungen erlaubst du mit: wp-assistant site access ${site.id} write` : 'Claude darf Änderungen machen.');
         } catch (err) {
@@ -207,6 +213,12 @@ export async function main(argv: readonly string[]): Promise<number> {
         const site = assistant.config.site(need(name, 'Die Seite'));
         assistant.config.update((c) => (c.sites.find((s) => s.id === site.id)!.access = extra));
         print(extra === 'write' ? `Claude darf „${site.name}“ jetzt ändern.${site.kind === 'live' ? ' Vor jeder Änderung wird die Datenbank gesichert.' : ''}` : `„${site.name}“ steht auf „Nur lesen“.`);
+        return 0;
+      }
+      case 'site kind': {
+        if (extra !== 'test' && extra !== 'live') throw new UserError('Gib test oder live an.');
+        const site = connector.setKind(need(name, 'Die Seite'), extra);
+        print(`„${site.name}“ ist jetzt als ${extra === 'live' ? 'Echt' : 'Test'} eingeordnet. Claude darf ${site.access === 'read' ? 'nur lesen' : 'Änderungen machen'}.`);
         return 0;
       }
       case 'site password':

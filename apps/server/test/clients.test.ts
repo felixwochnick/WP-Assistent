@@ -59,6 +59,14 @@ test('Claude Desktop: started for the first time, no file yet', async (t) => {
   assert.equal(fs.statSync(desktop).mode & 0o777, 0o600);
 });
 
+test('Claude Desktop: gets the variables that say where the files are', async (t) => {
+  const { home, desktop } = computer(t);
+  const config = path.join(home, '.config');
+  fs.writeFileSync(desktop, '{"mcpServers":{"wp-assistant":{"command":"/old","args":["mcp-stdio"],"env":{"A":"b"}}}}');
+  await new Clients({ stdio: STDIO, home, env: { PATH: '/usr/bin', XDG_CONFIG_HOME: config }, platform: 'linux' }).connect('claude-desktop');
+  assert.deepEqual(JSON.parse(fs.readFileSync(desktop, 'utf8')).mcpServers['wp-assistant'], { command: STDIO[0], args: ['mcp-stdio'], env: { A: 'b', XDG_CONFIG_HOME: config } });
+});
+
 test('Claude Desktop: a file that is not understood is never written', async (t) => {
   const { desktop, clients, state } = computer(t);
   for (const text of ['{ // mein Kommentar\n "mcpServers": {} }', '{"mcpServers": []}', '[]', '{"mcpServers": {']) {

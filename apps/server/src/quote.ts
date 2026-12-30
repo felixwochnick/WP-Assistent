@@ -9,7 +9,8 @@
  */
 import { UserError } from './errors.js';
 
-const SAFE = /^[A-Za-z0-9_@%+=:,./-]+$/;
+/** "=" and "%" at the beginning mean something in zsh (=ls) and fish (%self). */
+const SAFE = /^(?![=%])[A-Za-z0-9_@%+=:,./-]+$/;
 
 export function quoteArg(arg: string): string {
   if (arg.includes('\0')) throw new UserError('An argument contains a NUL character.');

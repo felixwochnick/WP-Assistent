@@ -11,11 +11,13 @@ import { UserError } from './errors.js';
 import { tryLock } from './lock.js';
 import { writeFileAtomic, type Paths } from './paths.js';
 import { buildServer, closeServer } from './server.js';
+import { VERSION } from './version.js';
 
 export interface ServiceAddress {
   url: string;
   token: string;
   pid: number;
+  version: string;
 }
 
 const addressFile = (paths: Paths) => path.join(paths.runtime, 'service.json');
@@ -29,6 +31,16 @@ export async function findService(paths: Paths): Promise<ServiceAddress | null> 
   } catch {
     return null;
   }
+}
+
+/** Is version a older than b? ("0.9.1", "0.10.0") */
+export function isOlder(a: string, b: string): boolean {
+  return a.localeCompare(b, 'en', { numeric: true }) < 0;
+}
+
+/** Asks a service to end. It finishes what it is doing first. */
+export async function stopService(service: ServiceAddress): Promise<void> {
+  await fetch(`${service.url}/stop`, { method: 'POST', headers: { authorization: `Bearer ${service.token}` }, signal: AbortSignal.timeout(3000) }).catch(() => {});
 }
 
 export class AlreadyRunning extends UserError {
@@ -50,7 +62,7 @@ export async function startService(paths: Paths, assistant: Assistant, opts: { i
   if (!unlock) throw new AlreadyRunning();
   try {
     const token = crypto.randomBytes(32).toString('base64url');
-    const app = buildServer({ assistant, token });
+    const app = buildServer({ assistant, token, onStop: () => void stop() });
     let active = 0;
     let last = Date.now();
     app.addHook('onRequest', async (_req, reply) => {
@@ -61,7 +73,7 @@ export async function startService(paths: Paths, assistant: Assistant, opts: { i
       });
     });
     await app.listen({ host: '127.0.0.1', port: 0 });
-    const address: ServiceAddress = { url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, token, pid: process.pid };
+    const address: ServiceAddress = { url: `http://127.0.0.1:${(app.server.address() as AddressInfo).port}`, token, pid: process.pid, version: VERSION };
     writeFileAtomic(addressFile(paths), JSON.stringify(address));
 
     let done!: () => void;

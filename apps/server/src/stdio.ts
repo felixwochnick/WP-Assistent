@@ -8,7 +8,7 @@ import { McpServer, type CallToolResult, type StandardSchemaWithJSON } from '@mo
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { messageOf } from './errors.js';
 import type { Paths } from './paths.js';
-import { findService, type ServiceAddress } from './service.js';
+import { findService, isOlder, stopService, type ServiceAddress } from './service.js';
 import { VERSION } from './version.js';
 
 /** Arguments are checked by the service. */
@@ -25,13 +25,20 @@ function passthrough(schema: Record<string, unknown>): StandardSchemaWithJSON<Re
 
 export async function ensureService(paths: Paths, start: readonly string[]): Promise<ServiceAddress> {
   const running = await findService(paths);
-  if (running) return running;
+  if (running && !isOlder(running.version, VERSION)) return running;
+  if (running) await stopService(running); // left over from before an update
   const [command, ...args] = start;
-  const child = spawn(command!, args, { detached: true, stdio: 'ignore', windowsHide: true });
   let failure = '';
-  child.on('error', (err) => (failure = err.message));
-  child.unref();
+  let ended = true;
   for (let i = 0; i < 150 && !failure; i++) {
+    // Again when it could not start, because the old one still finishes something.
+    if (ended && i % 10 === 0) {
+      ended = false;
+      const child = spawn(command!, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      child.on('error', (err) => (failure = err.message));
+      child.on('exit', () => (ended = true));
+      child.unref();
+    }
     await new Promise((r) => setTimeout(r, 100));
     const address = await findService(paths);
     if (address) return address;

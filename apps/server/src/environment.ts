@@ -1,0 +1,57 @@
+/**
+ * Claude Desktop starts mcp-stdio with a handful of variables only (HOME, PATH, USER …). Without the others the keyring and
+ * the SSH agent are out of reach, and this program would keep its files in another place than when it is started in a
+ * terminal. This puts back what the session of the person has.
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/** Taken from the environment of the systemd user session; the desktops put their variables there. */
+const FROM_SESSION = ['SSH_AUTH_SOCK', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'];
+
+export interface Session {
+  platform: NodeJS.Platform;
+  uid: number;
+  /** Folder with one runtime folder per user. */
+  runtimeRoot: string;
+  /** Prints NAME=value lines. */
+  variables: (env: NodeJS.ProcessEnv) => string;
+}
+
+const thisSession = (): Session => ({
+  platform: process.platform,
+  uid: process.getuid?.() ?? -1,
+  runtimeRoot: '/run/user',
+  variables: (env) => execFileSync('systemctl', ['--user', 'show-environment'], { env, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }),
+});
+
+/** For Claude's configuration: without these variables the program would look for its files in another place there. */
+export function locations(env: NodeJS.ProcessEnv = process.env): { env?: Record<string, string> } {
+  const set = ['WP_ASSISTANT_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'].flatMap((n) => (env[n] ? [[n, env[n]] as const] : []));
+  return set.length ? { env: Object.fromEntries(set) } : {};
+}
+
+/** Adds what is missing; nothing that is set is changed. */
+export function completeEnvironment(env: NodeJS.ProcessEnv, session: Session = thisSession()): void {
+  if (session.platform !== 'linux') return;
+  if (!env.XDG_RUNTIME_DIR) {
+    const dir = path.join(session.runtimeRoot, String(session.uid));
+    if (fs.statSync(dir, { throwIfNoEntry: false })?.uid === session.uid) env.XDG_RUNTIME_DIR = dir;
+  }
+  if (!env.XDG_RUNTIME_DIR) return;
+  const bus = path.join(env.XDG_RUNTIME_DIR, 'bus');
+  if (!env.DBUS_SESSION_BUS_ADDRESS && fs.existsSync(bus)) env.DBUS_SESSION_BUS_ADDRESS = `unix:path=${bus}`;
+  if (env.SSH_AUTH_SOCK) return; // started from the desktop or a terminal
+  let lines: string[] = [];
+  try {
+    lines = session.variables(env).split('\n');
+  } catch {
+    return; // no systemd
+  }
+  for (const line of lines) {
+    const [, name = '', value = ''] = /^([A-Z_]+)=(.*)$/.exec(line) ?? [];
+    // systemd writes values with special characters as $'…': none of these variables needs them
+    if (FROM_SESSION.includes(name) && value && !value.startsWith('$') && !env[name]) env[name] = value;
+  }
+}

@@ -29,5 +29,5 @@ test('prints the password for ssh once, or nothing', async (t) => {
     assert.deepEqual([r.code, r.out], [1, '']);
   }
   assert.deepEqual(await runAskpass(question, env(), keyring), { code: 0, out: 'geheim\n', error: '' });
-  assert.deepEqual(await runAskpass('(web@example.org) Password: ', env(), keyring), { code: 1, out: '', error: '' });
+  assert.deepEqual(await runAskpass('(web@example.org) Password: ', env(), keyring), { code: 1, out: '', error: 'wp-assistant: password refused' });
 });

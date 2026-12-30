@@ -79,12 +79,14 @@ export class WordPress {
 
   async check(site: Site): Promise<SiteCheck> {
     await this.checkShell(site); // opens the connection that the other commands share
-    const version = await this.value(site, ['core', 'version']);
-    const count = async (args: string[]) => Number.parseInt(await this.value(site, args), 10) || 0;
+    // One line each. PHP warnings of the site may stand before it.
+    const line = async (args: string[]) => (await this.value(site, args)).split('\n').at(-1)!;
+    const version = await line(['core', 'version']);
+    const count = async (args: string[]) => Number.parseInt(await line(args), 10) || 0;
     const [wpCli, url, title, plugins, themes, core] = await Promise.all([
-      this.value(site, ['cli', 'version']),
-      this.value(site, ['option', 'get', 'siteurl']),
-      this.value(site, ['option', 'get', 'blogname']),
+      line(['cli', 'version']),
+      line(['option', 'get', 'siteurl']),
+      line(['option', 'get', 'blogname']),
       count(['plugin', 'list', '--update=available', '--format=count']),
       count(['theme', 'list', '--update=available', '--format=count']),
       count(['core', 'check-update', '--format=count']),
@@ -142,7 +144,9 @@ export class WordPress {
   }
 }
 
+/** Why a command failed: WP-CLI's error (explanations may follow it), otherwise the last line. */
 export function lastLine(r: RunResult): string {
   if (r.timedOut) return 'keine Antwort innerhalb der Zeit';
-  return (r.stderr.trim() || r.stdout.toString('utf8').trim()).split('\n').at(-1)?.slice(0, 500) || `Exit-Code ${r.code}`;
+  const lines = (r.stderr.trim() || r.stdout.toString('utf8').trim()).split('\n');
+  return (lines.find((l) => l.startsWith('Error: ')) ?? lines.at(-1))?.slice(0, 500) || `Exit-Code ${r.code}`;
 }

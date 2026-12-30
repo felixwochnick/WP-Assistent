@@ -26,11 +26,12 @@ einen festen Ort, z. B. nach `~/.local/bin`.
 wp-assistant site add "Meine Seite" --host ssh.example.org --user web123 --password --live
 
 # Anmeldung mit SSH-Schlüssel, WordPress in einem Container
-wp-assistant site add "Testseite" --host mein-server --user admin --container wordpress
+wp-assistant site add "Testseite" --host mein-server --user admin --container wordpress --test
 ```
 
 Das Programm zeigt den Fingerabdruck des Servers. Vergleiche ihn mit der Angabe deines Hosters, bevor du ihn bestätigst.
-WordPress und WP-CLI sucht es selbst.
+WordPress und WP-CLI sucht es selbst. Gibst du weder `--live` noch `--test` an, fragt es, ob auf der Seite nichts verloren
+gehen kann. Im Zweifel ist es eine echte Seite. Ändern kannst du das später mit `wp-assistant site kind meine-seite live`.
 
 **2. Ordner für Bilder freigeben**
 
@@ -67,6 +68,10 @@ Dann zum Beispiel: „Leg auf der Testseite eine Seite ‚Über uns‘ an und ni
 
 - Mit erlaubten Änderungen kann Claude alles, was dein SSH-Benutzer kann, auch PHP-Code ausführen. Bei einem Hosting-Paket
   betrifft das womöglich weitere Seiten im selben Paket.
+- Lesen heißt nicht, dass nichts Vertrauliches dabei ist: Manche Plugins legen Zugangsdaten in den Einstellungen ab, die
+  Claude lesen kann.
+- Claude Code kann auf deinem Rechner selbst Befehle ausführen, also auch `wp-assistant site access … write`. Erlaube ihm
+  Befehle mit `wp-assistant` nicht dauerhaft. Claude Desktop kann das nicht.
 - Was Claude auf der Seite liest, geht an Anthropic. Kläre das, bevor du Seiten mit personenbezogenen Daten verbindest.
 - Die Sicherung umfasst nur die Datenbank. Gelöschte Dateien bringt sie nicht zurück.
 

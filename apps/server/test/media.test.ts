@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { approvableFolder, listMedia, mediaType, openLocal, openRemote, safeName } from '../src/media.js';
@@ -78,6 +79,16 @@ test('addresses in the own network are blocked', () => {
     assert.equal(isBlockedAddress(no), true, no);
   }
   for (const yes of ['1.1.1.1', '93.184.216.34', '2606:4700::1111']) assert.equal(isBlockedAddress(yes), false, yes);
+  // Devices at home have public addresses, too, with IPv6: the network of this computer counts.
+  const own = {
+    eth0: [
+      { address: '2003:db:1:2::10', cidr: '2003:db:1:2::10/64', family: 'IPv6' },
+      { address: '93.184.216.40', cidr: '93.184.216.40/29', family: 'IPv4' },
+      { address: '2003:db::1', cidr: null, family: 'IPv6' },
+    ],
+  } as unknown as ReturnType<typeof os.networkInterfaces>;
+  for (const no of ['2003:db:1:2::10', '2003:db:1:2:aaaa::1', '2003:db::1', '93.184.216.41', '10.0.0.1']) assert.equal(isBlockedAddress(no, own), true, no);
+  for (const yes of ['2003:db:1:3::1', '93.184.216.34']) assert.equal(isBlockedAddress(yes, own), false, yes);
 });
 
 async function server(t: TestContext): Promise<string> {

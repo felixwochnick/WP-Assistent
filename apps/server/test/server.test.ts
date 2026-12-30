@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -9,7 +10,8 @@ import { Assistant } from '../src/assistant.js';
 import { newSite } from '../src/config.js';
 import { tryLock } from '../src/lock.js';
 import { createFolders, resolvePaths } from '../src/paths.js';
-import { AlreadyRunning, findService, startService } from '../src/service.js';
+import { AlreadyRunning, findService, isOlder, startService } from '../src/service.js';
+import { ensureService } from '../src/stdio.js';
 import { tempDir } from './helpers.js';
 
 async function start(t: TestContext) {
@@ -44,21 +46,44 @@ test('one service per user; its address is private and gone afterwards', async (
   await assert.rejects(startService(paths, assistant), AlreadyRunning);
   await service.stop();
   assert.equal(await findService(paths), null);
-  assert.deepEqual(fs.readdirSync(paths.runtime), []);
+  assert.deepEqual(fs.readdirSync(paths.runtime), ['service.lock'], 'only the empty lock file stays');
   const again = await startService(paths, assistant);
   assert.notEqual(again.token, service.token);
   await again.stop();
 });
 
-test('a lock that a crashed program left behind does not block', (t) => {
+test('a lock holds between programs and ends with them, however they end', async (t) => {
   const file = path.join(tempDir(t), 'x.lock');
-  const dead = spawnSync('true').pid;
-  fs.writeFileSync(file, String(dead));
+  const lock = new URL('../src/lock.js', import.meta.url).href;
+  const holder = spawn(process.execPath, ['--input-type=module', '-e', `import { tryLock } from '${lock}'; globalThis.release = tryLock('${file}'); console.log(!!globalThis.release); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const ended = once(holder, 'exit');
+  assert.equal(String((await once(holder.stdout, 'data'))[0]).trim(), 'true');
+  assert.equal(tryLock(file), null);
+  holder.kill('SIGKILL');
+  await ended;
   const release = tryLock(file);
   assert.ok(release);
   assert.equal(tryLock(file), null);
   release();
-  assert.ok(tryLock(file));
+  release(); // harmless
+  tryLock(file)!();
+});
+
+test('a newer program replaces the running service, an older one uses it', async (t) => {
+  const { paths, service } = await start(t);
+  assert.deepEqual([isOlder('0.9.1', '0.10.0'), isOlder('0.10.0', '0.9.1'), isOlder('0.1.0', '0.1.0')], [true, false, false]);
+  const file = path.join(paths.runtime, 'service.json');
+  const address = JSON.parse(fs.readFileSync(file, 'utf8')) as object;
+  const nobody = [process.execPath, '-e', ''];
+  fs.writeFileSync(file, JSON.stringify({ ...address, version: '99.0.0' }));
+  assert.equal((await ensureService(paths, nobody)).token, service.token);
+  assert.equal((await fetch(`${service.url}/stop`, { method: 'POST' })).status, 401);
+  fs.writeFileSync(file, JSON.stringify({ ...address, version: '0.0.9' }));
+  const next = ensureService(paths, nobody);
+  await service.stopped;
+  const again = await startService(paths, new Assistant({ paths, askpass: ['false'] }));
+  t.after(() => again.stop());
+  assert.equal((await next).token, again.token);
 });
 
 test('the tools: five of them, reading and changing kept apart', async (t) => {

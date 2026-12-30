@@ -19,7 +19,7 @@ import type { Keyring } from './keyring.js';
 import { launcher } from './launch.js';
 import type { Paths } from './paths.js';
 import { closeServer, localServer, sameSecret } from './server.js';
-import { AlreadyRunning, findService, startService, type Service } from './service.js';
+import { AlreadyRunning, findService, isOlder, startService, stopService, type Service } from './service.js';
 import { VERSION } from './version.js';
 
 export type AppEvent = { event: 'ready'; url: string; version: string } | { event: 'error'; code: string; message: string };
@@ -58,7 +58,9 @@ export class ServiceKeeper {
       void service.stopped.then(() => (this.own = undefined));
     } catch (err) {
       if (!(err instanceof AlreadyRunning)) process.stderr.write(`service: ${messageOf(err)}\n`);
-      this.other = (await findService(this.paths)) !== null;
+      const other = await findService(this.paths);
+      this.other = other !== null;
+      if (other && isOlder(other.version, VERSION)) await stopService(other); // left over from before an update
     }
   }
 
