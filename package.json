@@ -1,0 +1,21 @@
+{
+  "name": "wp-assistant",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Desktop app that lets Claude set up and maintain WordPress sites over SSH and WP-CLI.",
+  "license": "MIT",
+  "packageManager": "pnpm@12.29.0",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "build:server": "pnpm --filter @wp-assistant/server build",
+    "build:companion": "node scripts/build-companion.mjs",
+    "test": "pnpm --filter @wp-assistant/server test",
+    "test:e2e": "node dev/wordpress/e2e.mjs",
+    "wordpress:up": "node dev/wordpress/instance.mjs up",
+    "wordpress:down": "node dev/wordpress/instance.mjs down"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
+  }
+}

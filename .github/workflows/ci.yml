@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call: # release.yml: nothing is published that did not pass
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fish zsh
+      - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server'
+      - run: pnpm test
+
+  # The built executable against a real WordPress in Docker, over real SSH, with key and password.
+  wordpress:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools dbus openssh-client
+      - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server'
+      - run: pnpm build:companion
+      - name: The executable needs no libraries of its own
+        run: docker run --rm -v "$PWD/dist/companion:/x:ro" ubuntu:22.04 /x/wp-assistant version
+      - run: pnpm test:e2e
+        env:
+          WPA_PROGRAM: ${{ github.workspace }}/dist/companion/wp-assistant

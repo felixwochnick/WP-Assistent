@@ -1,0 +1,219 @@
+/**
+ * What Claude and the person can do with the sites. Every way to a site leads through here: access level, backup before
+ * changes on live sites, one change at a time per site, and the log.
+ */
+import path from 'node:path';
+import { Backups, type Backup } from './backup.js';
+import { ConfigStore, type Site } from './config.js';
+import { messageOf, UserError } from './errors.js';
+import { Journal } from './journal.js';
+import { waitForLock } from './lock.js';
+import { listMedia, openLocal, openRemote, type Media, type MediaFile } from './media.js';
+import type { Paths } from './paths.js';
+import { checkArgs } from './policy.js';
+import type { RunResult } from './process.js';
+import type { DownloadOptions } from './safe-fetch.js';
+import { Ssh } from './ssh.js';
+import { lastLine, WordPress } from './wordpress.js';
+
+export interface CommandResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  /** The output was longer and is cut off. */
+  truncated: boolean;
+  timedOut: boolean;
+  backup?: string;
+}
+
+export interface UploadInput {
+  file?: string | undefined;
+  url?: string | undefined;
+  title?: string | undefined;
+  alt?: string | undefined;
+  caption?: string | undefined;
+  description?: string | undefined;
+  filename?: string | undefined;
+  post_id?: number | undefined;
+  featured?: boolean | undefined;
+}
+
+export interface UploadResult {
+  id: number;
+  url: string;
+  name: string;
+  mime: string;
+  bytes: number;
+  backup?: string;
+}
+
+const MAX_OUTPUT = 200_000;
+const READ_TIMEOUT = 2 * 60_000;
+const WRITE_TIMEOUT = 15 * 60_000;
+
+/**
+ * Receives a file on the server in a new private folder and prints that folder, but only when every byte arrived: after a
+ * broken connection the shell would otherwise go on with half a file.
+ */
+const RECEIVE = `umask 077
+d=$(mktemp -d "\${TMPDIR:-/tmp}/wp-assistant.XXXXXX") || exit 8
+if cat > "$d/$1" && [ "$(wc -c < "$d/$1")" -eq "$2" ]; then printf '%s\\n' "$d"; else rm -rf "$d"; exit 9; fi`;
+
+export interface AssistantOptions {
+  paths: Paths;
+  askpass: readonly string[];
+  /** For the tests. */
+  download?: Partial<DownloadOptions>;
+}
+
+export class Assistant {
+  readonly config: ConfigStore;
+  readonly ssh: Ssh;
+  readonly wordpress: WordPress;
+  readonly backups: Backups;
+  readonly journal: Journal;
+  private readonly queue = new Map<string, Promise<unknown>>();
+
+  constructor(private readonly opts: AssistantOptions) {
+    const { paths } = opts;
+    this.config = new ConfigStore(path.join(paths.config, 'sites.json'));
+    this.ssh = new Ssh({ paths, askpass: opts.askpass });
+    this.wordpress = new WordPress(this.ssh);
+    this.backups = new Backups(path.join(paths.data, 'backups'), this.wordpress, () => this.config.read().keepBackups);
+    this.journal = new Journal(path.join(paths.data, 'journal.jsonl'));
+  }
+
+  sites(): Pick<Site, 'id' | 'name' | 'kind' | 'access'>[] {
+    return this.config.read().sites.map(({ id, name, kind, access }) => ({ id, name, kind, access }));
+  }
+
+  async read(siteId: string, args: readonly string[]): Promise<CommandResult> {
+    return this.logged(siteId, 'wp_read', args, async () => {
+      const site = this.config.site(siteId);
+      checkArgs(args, 'read');
+      return result(await this.wordpress.wp(site, args, { timeoutMs: READ_TIMEOUT, maxBytes: MAX_OUTPUT }));
+    });
+  }
+
+  async write(siteId: string, args: readonly string[], stdin?: string): Promise<CommandResult> {
+    return this.logged(siteId, 'wp_write', args, (note) => {
+      checkArgs(args, 'write');
+      return this.change(siteId, note, async (site) =>
+        result(await this.wordpress.wp(site, args, { timeoutMs: WRITE_TIMEOUT, maxBytes: MAX_OUTPUT, ...(stdin === undefined ? {} : { stdin }) })),
+      );
+    });
+  }
+
+  async media(query?: string): Promise<{ folders: string[]; files: MediaFile[]; more: boolean }> {
+    const folders = this.config.read().mediaFolders;
+    return { folders, ...(await listMedia(folders, query)) };
+  }
+
+  async upload(siteId: string, input: UploadInput): Promise<UploadResult> {
+    const source = input.file ?? (input.url ?? '').replace(/[?#].*$/s, ''); // links may carry access keys
+    return this.logged(siteId, 'upload_media', [source], async (note) => {
+      if (!input.file === !input.url) throw new UserError('Give either "file" or "url".');
+      if (input.featured && !input.post_id) throw new UserError('A featured image needs "post_id".');
+      writable(this.config.site(siteId)); // before anything is downloaded
+      const media = input.file
+        ? await openLocal(this.config.read().mediaFolders, input.file, input.filename)
+        : await openRemote(input.url!, this.opts.paths.data, input.filename || input.title, this.opts.download);
+      try {
+        return await this.change(siteId, note, (site) => this.import(site, media, input));
+      } finally {
+        await media.close();
+      }
+    });
+  }
+
+  private async import(site: Site, media: Media, input: UploadInput): Promise<UploadResult> {
+    const sent = await this.wordpress.onTarget(site, ['sh', '-c', RECEIVE, 'sh', media.name, String(media.bytes)], {
+      stdin: media.stream(),
+      timeoutMs: WRITE_TIMEOUT,
+    });
+    const folder = sent.stdout.toString('utf8').trim();
+    if (sent.code !== 0) throw new UserError(sent.code === 9 ? 'The file did not arrive completely. Nothing was imported, try again.' : `The server cannot receive the file: ${lastLine(sent)}`);
+    if (!/^\/[^\0\n]*\/wp-assistant\.[A-Za-z0-9]{6}$/.test(folder)) throw new UserError('The server gave an unexpected answer while receiving the file.');
+    try {
+      const option = (name: string, value: string | undefined) => (value ? [`--${name}=${value}`] : []);
+      const r = await this.wordpress.wp(
+        site,
+        [
+          'media', 'import', `${folder}/${media.name}`, '--porcelain',
+          ...option('title', input.title), ...option('alt', input.alt), ...option('caption', input.caption), ...option('desc', input.description),
+          ...option('post_id', input.post_id?.toString()), ...(input.featured ? ['--featured_image'] : []),
+        ],
+        { timeoutMs: WRITE_TIMEOUT },
+      );
+      const id = Number(/^(\d+)\s*$/m.exec(r.stdout.toString('utf8'))?.[1]);
+      if (r.code !== 0 || !id) throw new UserError(`WordPress did not accept the file: ${lastLine(r)}`);
+      const url = await this.wordpress.value(site, ['post', 'get', String(id), '--field=guid']);
+      return { id, url, name: media.name, mime: media.mime, bytes: media.bytes };
+    } finally {
+      await this.wordpress.onTarget(site, ['rm', '-rf', '--', folder], { timeoutMs: 60_000 }).catch(() => {});
+    }
+  }
+
+  async restore(siteId: string, backupId: string): Promise<Backup> {
+    return this.logged(siteId, 'restore', [backupId], (note) =>
+      this.exclusive(siteId, async () => {
+        const before = await this.backups.restore(this.config.site(siteId), backupId);
+        note.backup = before.id;
+        return before;
+      }),
+    );
+  }
+
+  /** Runs a change: only with the right access level, on live sites only after a backup. */
+  private change<T extends object>(siteId: string, note: { backup?: string }, action: (site: Site) => Promise<T>): Promise<T & { backup?: string }> {
+    writable(this.config.site(siteId));
+    return this.exclusive(siteId, async () => {
+      // Read again: the person may have changed the access level while this waited for its turn.
+      const site = writable(this.config.site(siteId));
+      if (site.kind === 'live') note.backup = (await this.backups.create(site)).id;
+      const done = await action(site);
+      return note.backup ? { ...done, backup: note.backup } : done;
+    });
+  }
+
+  /** One change at a time per site, in the order they came; other programs (command line) wait as well. */
+  private exclusive<T>(siteId: string, action: () => Promise<T>): Promise<T> {
+    const locked = async () => {
+      const release = await waitForLock(path.join(this.opts.paths.runtime, `site-${siteId}.lock`), WRITE_TIMEOUT);
+      if (!release) throw new UserError('Another change of this site is still running. Try again later.');
+      try {
+        return await action();
+      } finally {
+        release();
+      }
+    };
+    const next = (this.queue.get(siteId) ?? Promise.resolve()).then(locked, locked);
+    this.queue.set(siteId, next.catch(() => {}));
+    return next;
+  }
+
+  private async logged<T extends object>(site: string, action: string, args: readonly string[], run: (note: { backup?: string }) => Promise<T>): Promise<T> {
+    const started = Date.now();
+    const note: { backup?: string } = {};
+    const add = (ok: boolean, error?: string) =>
+      this.journal.add({ site, action, args: [...args], ok, ms: Date.now() - started, ...(note.backup ? { backup: note.backup } : {}), ...(error ? { error } : {}) });
+    try {
+      const value = await run(note);
+      const failed = 'exitCode' in value && value.exitCode !== 0;
+      add(!failed, failed ? (value as unknown as CommandResult).stderr.trim().split('\n').at(-1) || 'exit code ≠ 0' : undefined);
+      return value;
+    } catch (err) {
+      add(false, messageOf(err));
+      throw err;
+    }
+  }
+}
+
+function writable(site: Site): Site {
+  if (site.access !== 'write') throw new UserError(`"${site.name}" is read-only. Only the user can allow changes, in WP-Assistent. Do not look for another way.`);
+  return site;
+}
+
+function result(r: RunResult): CommandResult {
+  return { exitCode: r.code, stdout: r.stdout.toString('utf8'), stderr: r.stderr.trim(), truncated: r.truncated, timedOut: r.timedOut };
+}

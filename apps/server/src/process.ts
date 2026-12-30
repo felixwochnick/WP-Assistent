@@ -1,0 +1,96 @@
+/** Runs a local program without a shell, with a time limit and a limit for its output. */
+import { spawn } from 'node:child_process';
+import type { Readable, Writable } from 'node:stream';
+
+export interface RunOptions {
+  /** Text or a stream for the program's standard input; without it the input is empty. */
+  stdin?: string | Buffer | Readable;
+  /** Receives the output instead of `stdout` of the result; it is ended when the program ends. */
+  sink?: Writable;
+  timeoutMs: number;
+  /** Output beyond this is thrown away (the program keeps running: a change must not be cut off in the middle). */
+  maxBytes?: number;
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface RunResult {
+  /** Exit code, null when the program was stopped. */
+  code: number | null;
+  stdout: Buffer;
+  stderr: string;
+  timedOut: boolean;
+  truncated: boolean;
+}
+
+const MAX_STDERR = 64 * 1024;
+
+export function run(file: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
+  const maxBytes = opts.maxBytes ?? 8 * 1024 * 1024;
+  return new Promise((resolve, reject) => {
+    const child = spawn(file, args, { env: opts.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const out: Buffer[] = [];
+    const errors: Buffer[] = [];
+    let size = 0;
+    let errorSize = 0;
+    let truncated = false;
+    let timedOut = false;
+    let failure: Error | undefined;
+    let settled = false;
+
+    const stop = () => {
+      child.kill('SIGTERM');
+      setTimeout(() => child.kill('SIGKILL'), 2000).unref();
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      stop();
+    }, opts.timeoutMs);
+    const fail = (err: Error) => {
+      failure ??= err;
+      stop();
+    };
+    const finish = (code: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const done = () => {
+        if (failure) return reject(failure);
+        resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out), stderr: Buffer.concat(errors).toString('utf8'), timedOut, truncated });
+      };
+      if (opts.sink && !failure) opts.sink.end(done);
+      else done();
+    };
+
+    child.on('error', (err) => {
+      failure ??= err;
+      finish(null);
+    });
+    child.on('close', (code) => finish(code));
+    // A helper process that keeps the pipes open (ssh's shared connection) must not hold up the result.
+    child.on('exit', (code) => setTimeout(() => finish(code), 3000).unref());
+
+    if (opts.sink) {
+      opts.sink.on('error', fail);
+      child.stdout.pipe(opts.sink, { end: false });
+    } else {
+      child.stdout.on('data', (chunk: Buffer) => {
+        const room = maxBytes - size;
+        if (chunk.length > room) truncated = true;
+        if (room > 0) out.push(chunk.subarray(0, room));
+        size += Math.min(chunk.length, Math.max(room, 0));
+      });
+    }
+    child.stderr.on('data', (chunk: Buffer) => {
+      if (errorSize < MAX_STDERR) errors.push(chunk.subarray(0, MAX_STDERR - errorSize));
+      errorSize += chunk.length;
+    });
+
+    child.stdin.on('error', () => {}); // the program may end without reading everything
+    if (opts.stdin === undefined) child.stdin.end();
+    else if (typeof opts.stdin === 'string' || Buffer.isBuffer(opts.stdin)) child.stdin.end(opts.stdin);
+    else {
+      opts.stdin.on('error', fail);
+      opts.stdin.pipe(child.stdin);
+    }
+  });
+}
