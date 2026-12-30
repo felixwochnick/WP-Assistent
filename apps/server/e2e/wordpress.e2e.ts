@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { dockerSite, inContainer, instance, keyring, keySite, passwordSite, setup } from './setup.js';
+import { activating, dockerSite, inContainer, instance, keyring, keySite, passwordSite, setup } from './setup.js';
 
 const unique = () => crypto.randomBytes(4).toString('hex');
 const NASTY = `a'b\\'; touch /tmp/pwned; ' $(touch /tmp/pwned) \`touch /tmp/pwned\` "ü" \\ %s\nzweite Zeile`;
@@ -14,7 +14,7 @@ for (const [name, make, plugin] of [['directly, with a password', passwordSite, 
     const site = await add(make(`w-${unique()}`));
     if (site.ssh.auth === 'password') await keyring.set(site.id, instance.site.password);
 
-    const install = await assistant.write(site.id, ['plugin', 'install', plugin, '--activate', '--force']);
+    const install = await activating(() => assistant.write(site.id, ['plugin', 'install', plugin, '--activate', '--force']));
     assert.equal(install.exitCode, 0, install.stderr);
     assert.equal(install.backup, undefined, 'no backup on test sites');
     const list = await assistant.read(site.id, ['plugin', 'list', '--status=active', '--field=name']);
