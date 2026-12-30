@@ -1,0 +1,234 @@
+/**
+ * Runs commands on servers with the ssh program of the system, so ~/.ssh/config, known_hosts and the SSH agent apply.
+ *
+ * - Unknown or changed servers are never accepted: the person confirms the fingerprint once (scanHostKey, trust).
+ * - Logins with a password get it from the keyring through the helper program (askpass.ts), once per connection.
+ * - The connection stays open for a minute after a command, so a series of commands needs one login.
+ */
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ASKPASS_ENV, type AskpassTarget } from './askpass.js';
+import type { Site } from './config.js';
+import { UserError } from './errors.js';
+import type { Paths } from './paths.js';
+import { run, type RunOptions, type RunResult } from './process.js';
+import { quote } from './quote.js';
+
+/** What is needed to log in; a site that is being connected is not in the configuration yet. */
+export type Login = Pick<Site, 'id' | 'ssh'>;
+
+export type SshProblem = 'host-unknown' | 'host-changed' | 'login' | 'unreachable' | 'lost';
+
+export class SshError extends UserError {
+  constructor(readonly problem: SshProblem, message: string) {
+    super(message);
+    this.name = 'SshError';
+  }
+}
+
+export interface HostKey {
+  /** e.g. SHA256:6Waf/oM2CZ… – what the hosting provider shows */
+  fingerprint: string;
+  /** e.g. ED25519 */
+  type: string;
+  /** Lines for known_hosts. */
+  lines: string;
+}
+
+export interface SshOptions {
+  paths: Paths;
+  /** The command that starts this program as helper for passwords, e.g. [node, cli.js, "askpass"]. */
+  askpass: readonly string[];
+}
+
+/** Longest path of a Unix socket on macOS (Linux: 108). */
+const MAX_SOCKET_PATH = 104;
+
+export class Ssh {
+  constructor(private readonly opts: SshOptions) {}
+
+  private get knownHosts(): string {
+    return path.join(this.opts.paths.config, 'known_hosts');
+  }
+
+  /** ssh's own options (exported for the tests). */
+  options(login: Login): string[] {
+    const { ssh } = login;
+    const o = (name: string, value: string | number) => ['-o', `${name}=${value}`];
+    // "%C" becomes 40 characters, ssh appends up to 18 while it creates the socket.
+    const socket = path.join(this.opts.paths.runtime, '%C');
+    const share = !this.opts.paths.runtime.includes('%') && Buffer.byteLength(socket) - 2 + 40 + 18 <= MAX_SOCKET_PATH;
+    return [
+      '-T',
+      ...o('StrictHostKeyChecking', 'yes'),
+      ...o('UserKnownHostsFile', `"${this.knownHosts}" ~/.ssh/known_hosts`),
+      ...o('UpdateHostKeys', 'no'),
+      ...o('ConnectTimeout', 15),
+      ...o('ServerAliveInterval', 15),
+      ...o('ServerAliveCountMax', 4),
+      ...o('Compression', 'yes'),
+      ...o('LogLevel', 'ERROR'),
+      // Nothing from ~/.ssh/config that opens more than this one command.
+      ...o('ClearAllForwardings', 'yes'),
+      ...o('ForwardAgent', 'no'),
+      ...o('ForwardX11', 'no'),
+      ...o('PermitLocalCommand', 'no'),
+      ...o('RemoteCommand', 'none'),
+      ...o('RequestTTY', 'no'),
+      ...(share ? [...o('ControlMaster', 'auto'), ...o('ControlPersist', 60), ...o('ControlPath', `"${socket}"`)] : o('ControlMaster', 'no')),
+      ...(ssh.auth === 'password'
+        ? [
+            ...o('BatchMode', 'no'),
+            ...o('PubkeyAuthentication', 'no'),
+            ...o('PreferredAuthentications', 'password,keyboard-interactive'),
+            // One attempt: hosting providers lock out addresses after a few wrong passwords.
+            ...o('NumberOfPasswordPrompts', 1),
+          ]
+        : o('BatchMode', 'yes')),
+      ...this.destinationOptions(login),
+    ];
+  }
+
+  private destinationOptions({ ssh }: Login): string[] {
+    return [
+      ...(ssh.port ? ['-p', String(ssh.port)] : []),
+      ...(ssh.user ? ['-l', ssh.user] : []),
+      ...(ssh.identityFile ? ['-i', ssh.identityFile, '-o', 'IdentitiesOnly=yes'] : []),
+    ];
+  }
+
+  /** User and server as ssh sees them after reading ~/.ssh/config. */
+  private async resolve(login: Login): Promise<{ user: string; host: string }> {
+    const r = await run('ssh', ['-G', ...this.destinationOptions(login), '--', login.ssh.host], { timeoutMs: 10_000 });
+    const text = r.stdout.toString('utf8');
+    const user = /^user (.+)$/m.exec(text)?.[1];
+    const host = /^hostname (.+)$/m.exec(text)?.[1];
+    if (r.code !== 0 || !user || !host) throw new UserError(`ssh versteht die Angaben zum Server nicht: ${r.stderr.trim()}`);
+    return { user, host };
+  }
+
+  /** ssh starts the helper without arguments of its own, so a small script holds the command. */
+  private askpassScript(): string {
+    const file = path.join(this.opts.paths.data, 'askpass.sh');
+    const content = `#!/bin/sh\nexec ${quote(this.opts.askpass)} "$1"\n`;
+    let old = '';
+    try {
+      old = fs.readFileSync(file, 'utf8');
+    } catch {
+      /* not there yet */
+    }
+    if (old !== content) {
+      const temp = `${file}.${process.pid}.tmp`;
+      fs.writeFileSync(temp, content, { mode: 0o700 });
+      fs.renameSync(temp, file);
+    }
+    return file;
+  }
+
+  private async environment(login: Login, ticket: string): Promise<NodeJS.ProcessEnv> {
+    const env = { ...process.env };
+    delete env[ASKPASS_ENV];
+    if (login.ssh.auth !== 'password') return { ...env, SSH_ASKPASS_REQUIRE: 'never' };
+    const target: AskpassTarget = { site: login.id, ...(await this.resolve(login)), ticket };
+    fs.writeFileSync(ticket, '', { mode: 0o600 });
+    return { ...env, SSH_ASKPASS: this.askpassScript(), SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENV]: JSON.stringify(target) };
+  }
+
+  /** Runs one command on the server. Problems of the connection are thrown, everything else is in the result. */
+  async exec(login: Login, command: readonly string[], opts: Omit<RunOptions, 'env'>): Promise<RunResult> {
+    const line = quote(command);
+    const ticket = path.join(this.opts.paths.runtime, `ticket-${crypto.randomBytes(6).toString('hex')}`);
+    let r: RunResult;
+    try {
+      r = await run('ssh', [...this.options(login), '--', login.ssh.host, line], { ...opts, env: await this.environment(login, ticket) });
+    } finally {
+      fs.rmSync(ticket, { force: true });
+    }
+    // 255 is ssh's own code for problems, but PHP uses it as well: only ssh's messages count.
+    const problem = r.code === 255 ? problemIn(r.stderr) : null;
+    if (problem) throw new SshError(problem, explain(problem, login, r.stderr));
+    return r;
+  }
+
+  /** Asks the server for its key without logging in. Nothing is stored. */
+  async scanHostKey(login: Login): Promise<HostKey> {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wp-assistant-'));
+    try {
+      const file = path.join(dir, 'known_hosts');
+      const o = (name: string, value: string) => ['-o', `${name}=${value}`];
+      const r = await run(
+        'ssh',
+        [
+          '-T', ...o('StrictHostKeyChecking', 'accept-new'), ...o('UserKnownHostsFile', file), ...o('GlobalKnownHostsFile', '/dev/null'),
+          ...o('HashKnownHosts', 'no'), ...o('UpdateHostKeys', 'no'), ...o('PreferredAuthentications', 'none'), ...o('BatchMode', 'yes'),
+          ...o('ControlMaster', 'no'), ...o('ControlPath', 'none'), ...o('ConnectTimeout', '15'), ...o('ClearAllForwardings', 'yes'),
+          ...o('ForwardAgent', 'no'), ...o('PermitLocalCommand', 'no'), ...o('RemoteCommand', 'none'),
+          ...this.destinationOptions(login), '--', login.ssh.host, 'true',
+        ],
+        { timeoutMs: 40_000 },
+      );
+      const lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+      if (!lines.trim()) throw new SshError('unreachable', explain('unreachable', login, r.stderr));
+      const print = await run('ssh-keygen', ['-lf', file], { timeoutMs: 10_000 });
+      const m = /^\d+ (\S+) .*\((\S+)\)\s*$/m.exec(print.stdout.toString('utf8'));
+      if (!m) throw new UserError('Der Fingerabdruck des Servers ist nicht lesbar.');
+      return { fingerprint: m[1]!, type: m[2]!, lines };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  /** Remembers a key that the person has confirmed; replaces an older one of the same server. */
+  async trust(key: HostKey): Promise<void> {
+    const names = new Set(key.lines.split('\n').map((l) => l.split(' ')[0]!).filter(Boolean));
+    let old = '';
+    try {
+      old = fs.readFileSync(this.knownHosts, 'utf8');
+    } catch {
+      /* the first server */
+    }
+    const kept = old.split('\n').filter((l) => l && !names.has(l.split(' ')[0]!));
+    fs.writeFileSync(this.knownHosts, `${[...kept, ...key.lines.split('\n').filter(Boolean)].join('\n')}\n`, { mode: 0o600 });
+  }
+
+  /** Ends the shared connection, e.g. after the password was changed or the site was removed. */
+  async close(login: Login): Promise<void> {
+    await run('ssh', ['-O', 'exit', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 }).catch(() => {});
+  }
+}
+
+/** Which problem ssh reports, null when the message is not from ssh. */
+export function problemIn(stderr: string): SshProblem | null {
+  if (/REMOTE HOST IDENTIFICATION HAS CHANGED/.test(stderr)) return 'host-changed';
+  if (/^Host key verification failed|^No \S+ host key is known for /m.test(stderr)) return 'host-unknown';
+  if (/^\S+@\S+: Permission denied \(|Too many authentication failures/m.test(stderr)) return 'login';
+  if (/^ssh: |^Connection (closed|reset) by |^kex_exchange_identification|^banner exchange|^Connection timed out/m.test(stderr)) return 'unreachable';
+  if (/^client_loop: |^Connection to \S+ closed by remote host|^Timeout, server .* not responding|^mux_client/m.test(stderr)) return 'lost';
+  return null;
+}
+
+function explain(problem: SshProblem, { ssh }: Login, stderr: string): string {
+  const server = `${ssh.user ? `${ssh.user}@` : ''}${ssh.host}${ssh.port ? `:${ssh.port}` : ''}`;
+  const helper = /^wp-assistant: (.+)$/m.exec(stderr)?.[1];
+  const last = stderr.trim().split('\n').at(-1) ?? '';
+  switch (problem) {
+    case 'host-changed':
+      return `Der Server ${server} weist sich mit einem anderen Schlüssel aus als beim Verbinden. Entweder wurde er neu eingerichtet, oder jemand gibt sich als dieser Server aus. Die Verbindung wurde abgebrochen. Frage beim Hoster nach, bevor du den neuen Fingerabdruck bestätigst.`;
+    case 'host-unknown':
+      return `Der Server ${server} ist noch nicht bestätigt. Vergleiche seinen Fingerabdruck und bestätige ihn.`;
+    case 'login':
+      if (helper === 'no password stored') return `Für ${server} ist kein Passwort im Schlüsselbund gespeichert.`;
+      if (helper && ssh.auth === 'password') return `Die Anmeldung bei ${server} ist fehlgeschlagen: ${helper}`;
+      return ssh.auth === 'password'
+        ? `Der Server ${server} hat das Passwort abgelehnt.`
+        : `Der Server ${server} hat keinen deiner SSH-Schlüssel angenommen. Ist der Schlüssel dort hinterlegt und im SSH-Agent geladen?`;
+    case 'unreachable':
+      return `Der Server ${server} ist nicht erreichbar (${last || 'keine Antwort'}).${
+        /closed by|reset by|kex_exchange/.test(last) ? ' Nach mehreren Fehlanmeldungen sperren manche Server die Adresse für einige Minuten. Warte kurz und versuche es dann noch einmal.' : ''
+      }`;
+    case 'lost':
+      return `Die Verbindung zu ${server} ist abgebrochen. Ein laufender Befehl kann noch zu Ende gelaufen sein.`;
+  }
+}

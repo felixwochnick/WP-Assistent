@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { answerFor, ASKPASS_ENV, runAskpass } from '../src/askpass.js';
+import { tempDir } from './helpers.js';
 
 const target = { site: 's', user: 'web', host: 'example.org' };
+const question = "web@example.org's password: ";
 
 test('answers only the password question of its own server', () => {
   for (const yes of ["web@example.org's password: ", '(web@example.org) Password: ', '(web@example.org) Passwort: ', '(web@Example.org) web@host password:']) {
@@ -15,13 +19,15 @@ test('answers only the password question of its own server', () => {
   ]) assert.equal(answerFor(no, target), false, no);
 });
 
-test('prints the password for ssh, or nothing', async () => {
+test('prints the password for ssh once, or nothing', async (t) => {
+  const ticket = path.join(tempDir(t), 'ticket');
   const keyring = { get: async (id: string) => (id === 's' ? 'geheim' : null), set: async () => {}, delete: async () => {} };
-  const env = { [ASKPASS_ENV]: JSON.stringify(target) };
-  assert.deepEqual(await runAskpass("web@example.org's password: ", env, keyring), { code: 0, out: 'geheim\n', error: '' });
-  for (const [prompt, e] of [['x', env], ["web@example.org's password: ", {}], ["web@example.org's password: ", { [ASKPASS_ENV]: JSON.stringify({ ...target, site: 'z' }) }]] as const) {
+  const env = (change = {}) => ({ [ASKPASS_ENV]: JSON.stringify({ ...target, ticket, ...change }) });
+  fs.writeFileSync(ticket, '');
+  for (const [prompt, e] of [['x', env()], [question, {}], [question, env({ site: 'z' })], [question, env({ ticket: `${ticket}2` })]] as const) {
     const r = await runAskpass(prompt, e, keyring);
-    assert.equal(r.code, 1);
-    assert.equal(r.out, '');
+    assert.deepEqual([r.code, r.out], [1, '']);
   }
+  assert.deepEqual(await runAskpass(question, env(), keyring), { code: 0, out: 'geheim\n', error: '' });
+  assert.deepEqual(await runAskpass('(web@example.org) Password: ', env(), keyring), { code: 1, out: '', error: '' });
 });

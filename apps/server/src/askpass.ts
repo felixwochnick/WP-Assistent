@@ -2,6 +2,7 @@
  * `ssh` starts this program (SSH_ASKPASS) when it needs a password and reads the answer from its output. So the password
  * goes from the keyring straight to ssh and never through the service.
  */
+import fs from 'node:fs';
 import { messageOf } from './errors.js';
 import type { Keyring } from './keyring.js';
 
@@ -10,6 +11,11 @@ export interface AskpassTarget {
   site: string;
   user: string;
   host: string;
+  /**
+   * A file that is deleted with the answer: one connection gets the password once. Servers may offer two ways to ask for
+   * it, and a wrong password sent twice counts as two failed logins at the hosting provider.
+   */
+  ticket: string;
 }
 export const ASKPASS_ENV = 'WP_ASSISTANT_ASKPASS';
 
@@ -27,12 +33,22 @@ export function answerFor(prompt: string, target: Pick<AskpassTarget, 'user' | '
   return /password|passwort|kennwort/.test(question) && !/passphrase|new password|neues|yes\/no|code|token/.test(question);
 }
 
+function take(ticket: string): boolean {
+  try {
+    fs.unlinkSync(ticket);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function runAskpass(prompt: string, env: NodeJS.ProcessEnv, keyring: Keyring): Promise<{ code: number; out: string; error: string }> {
   try {
     const target = JSON.parse(env[ASKPASS_ENV] ?? '') as AskpassTarget;
     if (!answerFor(prompt, target)) return { code: 1, out: '', error: 'wp-assistant: this question is not answered automatically' };
     const password = await keyring.get(target.site);
     if (password === null) return { code: 1, out: '', error: 'wp-assistant: no password stored' };
+    if (!take(target.ticket)) return { code: 1, out: '', error: '' };
     return { code: 0, out: `${password}\n`, error: '' };
   } catch (err) {
     return { code: 1, out: '', error: `wp-assistant: ${messageOf(err)}` };

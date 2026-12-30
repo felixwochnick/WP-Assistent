@@ -26,6 +26,13 @@ const ports = {
 const WP_PATH = '/var/www/html';
 const SITE = 'wp-assistant-dev-site';
 
+/** Changes when a file of the containers changes: then a running instance is not used again. */
+const source = () => {
+  const hash = crypto.createHash('sha256');
+  for (const f of ['compose.yml', 'instance.mjs', 'site/Dockerfile', 'site/start.sh', 'docker-host/Dockerfile', 'docker-host/start.sh']) hash.update(fs.readFileSync(path.join(dir, f)));
+  return hash.digest('hex');
+};
+
 const compose = (args, env = {}) =>
   exec('docker', ['compose', '-f', path.join(dir, 'compose.yml'), ...args], {
     env: { ...process.env, WPA_PASSWORD: 'x', WPA_PUBLIC_KEY: 'x', ...env },
@@ -66,6 +73,7 @@ export async function up() {
     if (!res.ok) throw new Error(`status ${res.status}`);
   });
   const instance = {
+    source: source(),
     url,
     wpPath: WP_PATH,
     site: { host: '127.0.0.1', port: ports.ssh, user: 'web', password, keyFile },
@@ -73,6 +81,18 @@ export async function up() {
   };
   fs.writeFileSync(path.join(state, 'instance.json'), JSON.stringify(instance, null, 2), { mode: 0o600 });
   return instance;
+}
+
+/** The access data of a running instance, null when there is none. */
+export async function running() {
+  try {
+    const instance = JSON.parse(fs.readFileSync(path.join(state, 'instance.json'), 'utf8'));
+    if (instance.source !== source()) return null;
+    const res = await fetch(instance.url, { signal: AbortSignal.timeout(5000) });
+    return res.ok ? instance : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function down() {

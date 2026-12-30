@@ -11,4 +11,5 @@ chown admin:admin /home/admin/.ssh/authorized_keys
 chmod 600 /home/admin/.ssh/authorized_keys
 ssh-keygen -A >/dev/null
 unset WPA_PUBLIC_KEY
-exec /usr/sbin/sshd -D -e -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PermitRootLogin=no -o AllowUsers=admin
+# The tests fail to log in on purpose; sshd would shut them out for a while.
+exec /usr/sbin/sshd -D -e -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no -o PerSourcePenalties=no -o PermitRootLogin=no -o AllowUsers=admin
