@@ -6,7 +6,7 @@
 set -e
 root=$(cd "$(dirname "$0")/../.." && pwd)
 docker build -q -t wp-assistant-dev-desktop --build-arg UID="$(id -u)" "$root/dev/desktop" >/dev/null
-mkdir -p "$root/dist/desktop-target" "$root/dist/desktop-cache"
+mkdir -p "$root/dist/desktop-target" "$root/dist/desktop-cache" "$root/dist/desktop-cargo"
 # The test WordPress, if it is running (pnpm wordpress:up): the container joins its network.
 if instance=$(node "$root/dev/wordpress/instance.mjs" inside 2>/dev/null); then
   keys=${TMPDIR:-/tmp}/wp-assistant-dev-$(id -u)
@@ -16,4 +16,4 @@ else
   set -- wp-assistant-dev-desktop "$@"
 fi
 exec docker run --rm --init --name wp-assistant-dev-desktop --shm-size 512m -v "$root:$root" -w "$root" \
-  -v "$root/dist/desktop-cache:/home/builder/.cache" -e CARGO_TARGET_DIR="$root/dist/desktop-target" -e CI=1 "$@"
+  -v "$root/dist/desktop-cache:/home/builder/.cache" -v "$root/dist/desktop-cargo:/opt/cargo/registry" -e CARGO_TARGET_DIR="$root/dist/desktop-target" -e CI=true "$@"
