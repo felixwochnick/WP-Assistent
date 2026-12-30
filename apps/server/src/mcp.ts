@@ -1,6 +1,7 @@
-/** The tools for Claude (MCP over HTTP, stateless). */
+/** The tools for agents (MCP over HTTP, stateless). */
 import { createMcpHandler, McpServer, type CallToolResult, type McpHttpHandler } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import { agentName } from './agents.js';
 import type { Assistant, CommandResult } from './assistant.js';
 import { messageOf, UserError } from './errors.js';
 import { MAX_MEDIA_BYTES, SUPPORTED } from './media.js';
@@ -37,7 +38,7 @@ export function describe(r: CommandResult): string {
   return parts.join('\n\n');
 }
 
-export function buildMcpServer(assistant: Assistant): McpServer {
+export function buildMcpServer(assistant: Assistant, agent?: string): McpServer {
   const server = new McpServer({ name: 'wp-assistant', title: 'WP-Assistent', version: VERSION }, { instructions: INSTRUCTIONS });
 
   const safely = async (action: () => Promise<CallToolResult>): Promise<CallToolResult> => {
@@ -75,7 +76,7 @@ export function buildMcpServer(assistant: Assistant): McpServer {
       inputSchema: z.object({ site, args }),
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    (a) => safely(async () => command(await assistant.read(a.site, a.args))),
+    (a) => safely(async () => command(await assistant.read(a.site, a.args, agent))),
   );
 
   server.registerTool(
@@ -87,7 +88,7 @@ export function buildMcpServer(assistant: Assistant): McpServer {
       inputSchema: z.object({ site, args, stdin: z.string().max(8_000_000).optional().describe('Text for the standard input of the command') }),
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     },
-    (a) => safely(async () => command(await assistant.write(a.site, a.args, a.stdin))),
+    (a) => safely(async () => command(await assistant.write(a.site, a.args, a.stdin, agent))),
   );
 
   server.registerTool(
@@ -126,12 +127,23 @@ export function buildMcpServer(assistant: Assistant): McpServer {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
-    ({ site: id, ...input }) => safely(async () => json(await assistant.upload(id, input))),
+    ({ site: id, ...input }) => safely(async () => json(await assistant.upload(id, input, agent))),
   );
 
   return server;
 }
 
+/** mcp-stdio tells the service here which agent it was started by. */
+export const AGENT_HEADER = 'x-wp-assistant-agent';
+
+function agentOf(request: Request | undefined): string | undefined {
+  try {
+    return agentName(decodeURIComponent(request?.headers.get(AGENT_HEADER) ?? ''));
+  } catch {
+    return undefined;
+  }
+}
+
 export function createMcpEndpoint(assistant: Assistant): McpHttpHandler {
-  return createMcpHandler(() => buildMcpServer(assistant), { legacy: 'stateless' });
+  return createMcpHandler((ctx) => buildMcpServer(assistant, agentOf(ctx.requestInfo)), { legacy: 'stateless' });
 }

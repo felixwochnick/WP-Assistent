@@ -12,6 +12,7 @@ import { tryLock } from '../src/lock.js';
 import { createFolders, resolvePaths } from '../src/paths.js';
 import { AlreadyRunning, findService, isOlder, startService } from '../src/service.js';
 import { ensureService } from '../src/stdio.js';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { tempDir } from './helpers.js';
 
 async function start(t: TestContext) {
@@ -114,4 +115,21 @@ test('the tools: five of them, reading and changing kept apart', async (t) => {
     ['upload_media', { site: 'shop', url: 'https://example.org/a.png' }], ['upload_media', { site: 'shop' }], ['upload_media', { site: 'shop', file: '/etc/passwd', url: 'https://example.org/' }],
     ['wp_read', { site: 'shop' }], ['wp_read', { site: 'shop', args: 'plugin list' }],
   ] as const) assert.ok((await call(name, args)).error, `${name} ${JSON.stringify(args)}`);
+});
+
+test('the log names the agent that asked, as it introduced itself to mcp-stdio', async (t) => {
+  const home = tempDir(t);
+  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
+  const assistant = new Assistant({ paths, askpass: ['false'] });
+  const service = await startService(paths, assistant);
+  t.after(() => service.stop());
+  const cli = new URL('../src/cli.js', import.meta.url).pathname;
+  for (const [name, versions] of [['codex-mcp-client', undefined], ['Ümlaut\nAgent', undefined], ['claude-code', ['2026-07-28']]] as const) {
+    const client = new Client({ name, version: '1' }, versions ? { versionNegotiation: { mode: { pin: versions[0] } } } : {});
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp-stdio'], env: { WP_ASSISTANT_HOME: home, PATH: process.env.PATH! }, stderr: 'inherit' }));
+    if (versions) assert.equal(client.getNegotiatedProtocolVersion(), versions[0]);
+    await client.callTool({ name: 'wp_read', arguments: { site: 'x', args: ['plugin', 'list'] } });
+    await client.close();
+  }
+  assert.deepEqual(assistant.journal.list().map((e) => e.agent), ['Claude Code', 'Ümlaut Agent', 'Codex']);
 });

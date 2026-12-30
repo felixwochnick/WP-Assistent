@@ -5,7 +5,7 @@
  * - Standard output carries one JSON event per line: ready (with the address) or error.
  * - It ends when its standard input is closed, so it never outlives the app – except to finish a change that is running.
  *
- * It also runs the service for Claude. When another process has it already (Claude was started first), that one goes on and
+ * It also runs the service for agents. When another process has it already (an agent was started first), that one goes on and
  * this one takes over when it has ended. Both work on the same files and locks.
  */
 import type { AddressInfo } from 'node:net';
@@ -35,7 +35,7 @@ export function takeSecret(env: NodeJS.ProcessEnv): string {
   return secret;
 }
 
-/** Runs the service for Claude as long as no other process does. */
+/** Runs the service for agents as long as no other process does. */
 export class ServiceKeeper {
   private own: Service | undefined;
   private other = false;

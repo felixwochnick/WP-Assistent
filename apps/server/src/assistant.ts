@@ -1,12 +1,12 @@
 /**
- * What Claude and the person can do with the sites. Every way to a site leads through here: access level, backup before
+ * What agents and the person can do with the sites. Every way to a site leads through here: access level, backup before
  * changes on live sites, one change at a time per site, and the log.
  */
 import path from 'node:path';
 import { Backups, type Backup } from './backup.js';
 import { ConfigStore, type Site } from './config.js';
 import { germanOf, RefusedError, UserError } from './errors.js';
-import { Journal } from './journal.js';
+import { Journal, type JournalEntry } from './journal.js';
 import { waitForLock } from './lock.js';
 import { listMedia, openLocal, openRemote, type Media, type MediaFile } from './media.js';
 import type { Paths } from './paths.js';
@@ -45,6 +45,13 @@ export interface UploadResult {
   mime: string;
   bytes: number;
   backup?: string;
+}
+
+export interface Overview {
+  /** The newest backup of every site, and when an agent used it last. */
+  sites: Record<string, { backup?: string; last?: { time: string; agent?: string } }>;
+  /** The latest entries of the log. */
+  recent: JournalEntry[];
 }
 
 const MAX_OUTPUT = 200_000;
@@ -88,16 +95,28 @@ export class Assistant {
     return this.config.read().sites.map(({ id, name, kind, access }) => ({ id, name, kind, access }));
   }
 
-  async read(siteId: string, args: readonly string[]): Promise<CommandResult> {
-    return this.logged(siteId, 'wp_read', args, async () => {
+  overview(): Overview {
+    const log = this.journal.list(Infinity);
+    const sites: Overview['sites'] = {};
+    for (const { id } of this.config.read().sites) {
+      const backup = this.backups.list(id)[0]?.createdAt;
+      const last = log.find((e) => e.site === id && e.action !== 'restore'); // that is done by a person
+      sites[id] = { ...(backup ? { backup } : {}), ...(last ? { last: { time: last.time, ...(last.agent ? { agent: last.agent } : {}) } } : {}) };
+    }
+    return { sites, recent: log.slice(0, 5) };
+  }
+
+  /** `agent`: its name for the log. */
+  async read(siteId: string, args: readonly string[], agent?: string): Promise<CommandResult> {
+    return this.logged({ site: siteId, action: 'wp_read', args, agent }, async () => {
       const site = this.config.site(siteId);
       checkArgs(args, 'read');
       return result(await this.wordpress.wp(site, args, { timeoutMs: READ_TIMEOUT, maxBytes: MAX_OUTPUT }));
     });
   }
 
-  async write(siteId: string, args: readonly string[], stdin?: string): Promise<CommandResult> {
-    return this.logged(siteId, 'wp_write', args, (note) => {
+  async write(siteId: string, args: readonly string[], stdin?: string, agent?: string): Promise<CommandResult> {
+    return this.logged({ site: siteId, action: 'wp_write', args, agent }, (note) => {
       checkArgs(args, 'write');
       return this.change(siteId, note, async (site) =>
         result(await this.wordpress.wp(site, args, { timeoutMs: WRITE_TIMEOUT, maxBytes: MAX_OUTPUT, ...(stdin === undefined ? {} : { stdin }) })),
@@ -110,11 +129,11 @@ export class Assistant {
     return { folders, ...(await listMedia(folders, query)) };
   }
 
-  async upload(siteId: string, input: UploadInput): Promise<UploadResult> {
+  async upload(siteId: string, input: UploadInput, agent?: string): Promise<UploadResult> {
     const source = input.file ?? (input.url ?? '').replace(/[?#].*$/s, ''); // links may carry access keys
-    return this.logged(siteId, 'upload_media', [source], async (note) => {
-      if (!input.file === !input.url) throw new UserError('Give either "file" or "url".', 'Claude hat keine Datei oder zwei auf einmal angegeben.');
-      if (input.featured && !input.post_id) throw new UserError('A featured image needs "post_id".', 'Claude hat nicht angegeben, zu welchem Beitrag das Bild gehört.');
+    return this.logged({ site: siteId, action: 'upload_media', args: [source], agent }, async (note) => {
+      if (!input.file === !input.url) throw new UserError('Give either "file" or "url".', 'Der Agent hat keine Datei oder zwei auf einmal angegeben.');
+      if (input.featured && !input.post_id) throw new UserError('A featured image needs "post_id".', 'Der Agent hat nicht angegeben, zu welchem Beitrag das Bild gehört.');
       writable(this.config.site(siteId)); // before anything is downloaded
       const media = input.file
         ? await openLocal(this.config.read().mediaFolders, input.file, input.filename)
@@ -157,7 +176,7 @@ export class Assistant {
   }
 
   async restore(siteId: string, backupId: string): Promise<Backup> {
-    return this.logged(siteId, 'restore', [backupId], (note) =>
+    return this.logged({ site: siteId, action: 'restore', args: [backupId] }, (note) =>
       this.exclusive(siteId, async () => {
         const before = await this.backups.restore(this.config.site(siteId), backupId);
         note.backup = before.id;
@@ -199,12 +218,15 @@ export class Assistant {
     return next;
   }
 
-  private async logged<T extends object>(site: string, action: string, args: readonly string[], run: (note: { backup?: string }) => Promise<T>): Promise<T> {
+  private async logged<T extends object>(
+    { site, action, args, agent }: { site: string; action: string; args: readonly string[]; agent?: string | undefined },
+    run: (note: { backup?: string }) => Promise<T>,
+  ): Promise<T> {
     const started = Date.now();
     const note: { backup?: string } = {};
     const add = (ok: boolean, error?: string, refused = false) =>
       this.journal.add({
-        site, action, args: [...args], ok, ms: Date.now() - started,
+        site, ...(agent ? { agent } : {}), action, args: [...args], ok, ms: Date.now() - started,
         ...(note.backup ? { backup: note.backup } : {}), ...(refused ? { refused } : {}), ...(error ? { error } : {}),
       });
     try {

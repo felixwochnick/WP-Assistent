@@ -160,8 +160,8 @@ export async function listMedia(folders: readonly string[], query = '', limit = 
 export async function openLocal(folders: readonly string[], file: string, name?: string): Promise<Media> {
   if (!folders.length) throw new RefusedError('No folder on this computer is approved yet. The user has to approve one in WP-Assistent first.', 'Es ist noch kein Ordner freigegeben.');
   const refused = new RefusedError(`This file is not in an approved folder. Approved: ${folders.join(', ')}. Only the user can approve more folders, in WP-Assistent.`, 'Die Datei liegt nicht in einem freigegebenen Ordner.');
-  if (!path.isAbsolute(file) || file.includes('\0')) throw new UserError('Give the complete path of the file, as list_media_files returns it.', 'Claude hat keinen vollständigen Pfad angegeben.');
-  // The same answer whether the file exists or not: Claude must not explore the disk this way.
+  if (!path.isAbsolute(file) || file.includes('\0')) throw new UserError('Give the complete path of the file, as list_media_files returns it.', 'Der Agent hat keinen vollständigen Pfad angegeben.');
+  // The same answer whether the file exists or not: agents must not explore the disk this way.
   const candidate = path.resolve(file);
   if (!folders.some((f) => inside(f, candidate))) throw refused;
   let real: string;

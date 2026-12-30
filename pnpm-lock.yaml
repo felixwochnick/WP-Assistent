@@ -194,15 +194,12 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@fontsource-variable/sofia-sans':
+      '@fontsource-variable/instrument-sans':
         specifier: ^6.0.0
         version: 6.0.0
-      '@fontsource-variable/sofia-sans-condensed':
+      '@fontsource-variable/jetbrains-mono':
         specifier: ^6.0.0
-        version: 6.0.0
-      '@fontsource-variable/sometype-mono':
-        specifier: ^6.0.0
-        version: 6.0.0
+        version: 6.0.1
       '@iconify-json/lucide':
         specifier: ^1.2.156
         version: 1.2.170
@@ -249,6 +246,12 @@ importers:
       fastify:
         specifier: ^5.6.0
         version: 5.12.10
+      jsonc-parser:
+        specifier: ^3.3.1
+        version: 3.3.1
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -262,15 +265,12 @@ importers:
 
   apps/website:
     dependencies:
-      '@fontsource-variable/sofia-sans':
+      '@fontsource-variable/instrument-sans':
         specifier: ^6.0.0
         version: 6.0.0
-      '@fontsource-variable/sofia-sans-condensed':
+      '@fontsource-variable/jetbrains-mono':
         specifier: ^6.0.0
-        version: 6.0.0
-      '@fontsource-variable/sometype-mono':
-        specifier: ^6.0.0
-        version: 6.0.0
+        version: 6.0.1
       '@iconify-json/lucide':
         specifier: ^1.2.156
         version: 1.2.170
@@ -651,14 +651,11 @@ packages:
     peerDependencies:
       vue: '>=3.3.0'
 
-  '@fontsource-variable/sofia-sans-condensed@6.0.0':
-    resolution: {integrity: sha512-Q540qMC9zW8z2uP8bioOFHBL6H0qz44T1cMfSzossX6IMy9E+na+mMvVCVcFD6YxlGT9fRJL64gcznRjeMYF9w==}
+  '@fontsource-variable/instrument-sans@6.0.0':
+    resolution: {integrity: sha512-UJWJYFz3JCywONO20dGkJZKIUUgQqQ0RmjMrI57pbz+YbujPUWU1bwyvLo+/mNy/e0Hi6H7qJwVdtkD0zrQn2A==}
 
-  '@fontsource-variable/sofia-sans@6.0.0':
-    resolution: {integrity: sha512-7kKGeGHo5G6UldDBR0lgQ1DQKLRevh4ZfyMJetU85D+COhSg/ioyD6cNLg32lnohe5VHugK1Ib9+OQRsAskJGw==}
-
-  '@fontsource-variable/sometype-mono@6.0.0':
-    resolution: {integrity: sha512-sV8pi0n9w2R4rWgFUX0E3o35HA3MT9WpzXwjSJqqYmeu8pVL3c+QkN+abXWN3FFUHZkyrWkleMX4Pj+jRR3riw==}
+  '@fontsource-variable/jetbrains-mono@6.0.1':
+    resolution: {integrity: sha512-pEUszzkFWBr/FrxImOcZTdfCiTFD1iZZzgQUfz78UpTJdCBpvJvixxseHjzBzlwPRW31JtKlJ8xT7jCurnUqOg==}
 
   '@hono/node-server@2.2.0':
     resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
@@ -2954,6 +2951,9 @@ packages:
     engines: {node: '>=6'}
     hasBin: true
 
+  jsonc-parser@3.3.1:
+    resolution: {integrity: sha512-HUgH65KyejrUFPvHFPbqOY0rsFip3Bo5wb4ngvdi1EpCYWUQDC5V+Y7mZws+DLkr4M//zQJoanu1SP+87Dv1oQ==}
+
   kleur@4.1.5:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
@@ -3654,6 +3654,10 @@ packages:
   smob@1.6.2:
     resolution: {integrity: sha512-RQsvleCbF8cVHEv+xuDGaA4pOizFqJ0GgjtMSRo6oP8pnN7WsigHgVGey6aILRBKv4W2YOMHLqbKdnB6hpB9fw==}
     engines: {node: '>=20.0.0'}
+
+  smol-toml@1.9.1:
+    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
+    engines: {node: '>= 18'}
 
   sonic-boom@4.2.1:
     resolution: {integrity: sha512-w6AxtubXa2wTXAUsZMMWERrsIRAdrK0Sc+FUytWvYAhBJLyuI4llrMIC1DtlNSdI99EI86KZum2MMq3EAZlF9Q==}
@@ -4657,11 +4661,9 @@ snapshots:
       '@floating-ui/utils': 0.2.13
       vue: 3.5.48(typescript@5.9.3)
 
-  '@fontsource-variable/sofia-sans-condensed@6.0.0': {}
+  '@fontsource-variable/instrument-sans@6.0.0': {}
 
-  '@fontsource-variable/sofia-sans@6.0.0': {}
-
-  '@fontsource-variable/sometype-mono@6.0.0': {}
+  '@fontsource-variable/jetbrains-mono@6.0.1': {}
 
   '@hono/node-server@2.2.0(hono@4.13.28)':
     dependencies:
@@ -7190,6 +7192,8 @@ snapshots:
 
   json5@2.2.3: {}
 
+  jsonc-parser@3.3.1: {}
+
   kleur@4.1.5: {}
 
   klona@2.0.6: {}
@@ -8169,6 +8173,8 @@ snapshots:
   slash@5.1.0: {}
 
   smob@1.6.2: {}
+
+  smol-toml@1.9.1: {}
 
   sonic-boom@4.2.1:
     dependencies:

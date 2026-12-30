@@ -1,11 +1,11 @@
 /** The command line. Texts for people are German. */
 import fs from 'node:fs';
 import path from 'node:path';
-import readline from 'node:readline';
 import { parseArgs } from 'node:util';
 import { runApp, takeSecret } from './app-mode.js';
 import { ASKPASS_ENV, runAskpass } from './askpass.js';
 import { Assistant } from './assistant.js';
+import { Clients, type ClientState } from './clients.js';
 import type { SiteInput } from './config.js';
 import { Connector } from './connector.js';
 import { completeEnvironment, locations } from './environment.js';
@@ -17,9 +17,10 @@ import { createFolders, resolvePaths } from './paths.js';
 import { AlreadyRunning, startService } from './service.js';
 import type { HostKey } from './ssh.js';
 import { runStdio } from './stdio.js';
+import { Terminal } from './terminal.js';
 import { VERSION } from './version.js';
 
-const HELP = `WP-Assistent ${VERSION} – verbindet Claude mit deinen WordPress-Seiten
+const HELP = `WP-Assistent ${VERSION} – verbindet KI-Agenten mit deinen WordPress-Seiten
 
 Seiten
   wp-assistant site add <Name> --host <Server> [--user <Benutzer>] [--port <Port>]
@@ -28,66 +29,31 @@ Seiten
   wp-assistant site list
   wp-assistant site test <Seite>              Verbindung prüfen, Versionen und Updates zeigen
   wp-assistant site access <Seite> read|write nur lesen oder Änderungen erlauben
-  wp-assistant site kind <Seite> test|live    als Test oder Echt einordnen (Echt: Sicherung vor jeder Änderung)
+  wp-assistant site kind <Seite> test|live    als Test oder Live einordnen (Live: Sicherung vor jeder Änderung)
   wp-assistant site password <Seite>          neues Passwort in den Schlüsselbund legen
   wp-assistant site trust <Seite>             neuen Fingerabdruck des Servers bestätigen
   wp-assistant site remove <Seite> [--backups]  Seite trennen (--backups: auch ihre Sicherungen löschen)
 
 Medien und Sicherungen
-  wp-assistant folder add|remove <Ordner>     Ordner, aus denen Claude Dateien hochladen darf
+  wp-assistant folder add|remove <Ordner>     Ordner, aus denen Agenten Dateien hochladen dürfen
   wp-assistant folder list
   wp-assistant backup list <Seite>
   wp-assistant backup restore <Seite> <Sicherung>
   wp-assistant log [<Anzahl>]
 
-Claude
-  wp-assistant mcp-config                     Eintrag für claude_desktop_config.json zeigen
-  wp-assistant mcp-stdio                      so startet Claude Desktop das Programm
+Agenten
+  wp-assistant agent list                     welche es auf diesem Computer gibt und welche verbunden sind
+  wp-assistant agent connect|disconnect <Agent>
+  wp-assistant mcp-config [<Agent>]           Eintrag zum Kopieren zeigen
+  wp-assistant mcp-stdio                      so starten Agenten das Programm
+
+Bei Live-Seiten bestätigt ein Mensch im Terminal, wenn Änderungen erlaubt, die Seite als Test eingeordnet oder eine
+Sicherung zurückgespielt wird.
 
   wp-assistant serve | version | help
 `;
 
 const print = (text: string) => process.stdout.write(`${text}\n`);
-
-/** One reader for all questions, so that answers from a pipe are not lost between two questions. */
-class Terminal {
-  private rl: readline.Interface | undefined;
-  private lines: AsyncIterator<string> | undefined;
-  private muted = false;
-
-  private async next(question: string, hidden = false): Promise<string> {
-    if (!this.rl) {
-      const tty = process.stdin.isTTY === true;
-      this.rl = readline.createInterface({ input: process.stdin, output: process.stderr, terminal: tty });
-      // Typed characters are echoed by readline itself: keep them back while a password is typed.
-      const echo = this.rl as unknown as { _writeToOutput(s: string): void };
-      const write = echo._writeToOutput.bind(this.rl);
-      echo._writeToOutput = (s) => {
-        if (!this.muted) write(s);
-      };
-      this.lines = this.rl[Symbol.asyncIterator]();
-    }
-    process.stderr.write(question);
-    this.muted = hidden;
-    const { value, done } = await this.lines!.next();
-    this.muted = false;
-    if (hidden) process.stderr.write('\n');
-    if (done) throw new UserError('Abgebrochen.');
-    return value;
-  }
-
-  async confirm(question: string): Promise<boolean> {
-    return /^(j|ja|y|yes)$/i.test((await this.next(`${question} [j/N] `)).trim());
-  }
-
-  password(question: string): Promise<string> {
-    return this.next(question, true);
-  }
-
-  close(): void {
-    this.rl?.close();
-  }
-}
 
 function need(value: string | undefined, what: string): string {
   if (!value) throw new UserError(`${what} fehlt. Hilfe: wp-assistant help`);
@@ -96,6 +62,8 @@ function need(value: string | undefined, what: string): string {
 
 const size = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.ceil(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 const time = (iso: string) => new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'medium' });
+
+const STATES: Record<ClientState, string> = { off: 'nicht verbunden', connected: 'verbunden', outdated: 'verbunden mit einem alten Ort', other: 'anderes Programm eingetragen', error: 'Konfiguration nicht lesbar' };
 
 /** Returns the exit code. */
 export async function main(argv: readonly string[]): Promise<number> {
@@ -117,9 +85,10 @@ export async function main(argv: readonly string[]): Promise<number> {
   try {
     if (command === 'mcp-stdio') {
       await runStdio(paths, [...launcher(), 'serve', '--background']);
-      return -1; // runs until Claude closes the connection
+      return -1; // runs until the agent closes the connection
     }
     if (command === 'mcp-config') {
+      if (argv[1]) return process.stdout.write(new Clients({ stdio: [...launcher(), 'mcp-stdio'] }).example(argv[1])), 0;
       const [program, ...args] = [...launcher(), 'mcp-stdio'];
       print(JSON.stringify({ mcpServers: { 'wp-assistant': { command: program, args, ...locations() } } }, null, 2));
       return 0;
@@ -148,6 +117,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     });
     const [action = 'list', name, extra] = positionals;
     const connector = new Connector(assistant, systemKeyring());
+    const clients = new Clients({ stdio: [...launcher(), 'mcp-stdio'] });
     const confirmKey = async (key: HostKey) => {
       if (values.fingerprint) return values.fingerprint === key.fingerprint;
       print(`Fingerabdruck des Servers (${key.type}):\n  ${key.fingerprint}\nVergleiche ihn mit der Angabe deines Hosters oder auf dem Server mit: ssh-keygen -lf /etc/ssh/ssh_host_${key.type.toLowerCase()}_key.pub`);
@@ -171,7 +141,7 @@ export async function main(argv: readonly string[]): Promise<number> {
         };
         const key = await connector.scan(login);
         if (!(await confirmKey(key))) throw new UserError('Nicht bestätigt, es wurde nichts gespeichert.');
-        const live = values.live || (!values.test && !(await terminal.confirm('Ist das eine reine Testseite, auf der nichts verloren gehen kann?')));
+        const live = values.live || (!values.test && !(await terminal.confirm('Ist das eine Testseite, auf der nichts verloren gehen kann?')));
         const password = values.password ? await terminal.password('SSH-Passwort: ') : undefined;
         const found = await connector.login(login, key.fingerprint, password);
         try {
@@ -190,7 +160,7 @@ export async function main(argv: readonly string[]): Promise<number> {
           if (!program) throw new UserError('WP-CLI wurde nicht gefunden. Installiere es auf dem Server oder gib es mit --wp an.');
           const { site, check } = await connector.finish({ ...login, name: title, kind: live ? 'live' : 'test', wp: { path: folder, command: [program] }, ...(docker ? { docker } : {}) });
           print(`„${site.name}“ ist verbunden (${site.id}): WordPress ${check.version}, ${check.url}`);
-          print(site.access === 'read' ? `Claude darf nur lesen. Änderungen erlaubst du mit: wp-assistant site access ${site.id} write` : 'Claude darf Änderungen machen.');
+          print(site.access === 'read' ? `Agenten dürfen nur lesen. Änderungen erlaubst du mit: wp-assistant site access ${site.id} write` : 'Agenten dürfen Änderungen machen.');
         } catch (err) {
           await connector.abort(login);
           throw err;
@@ -200,7 +170,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       case 'site list': {
         const { sites } = assistant.config.read();
         if (!sites.length) print('Noch keine Seite verbunden. Hilfe: wp-assistant help');
-        for (const s of sites) print(`${s.id}\t${s.name}\t${s.kind === 'live' ? 'Echt' : 'Test'}\t${s.access === 'write' ? 'Änderungen erlaubt' : 'Nur lesen'}`);
+        for (const s of sites) print(`${s.id}\t${s.name}\t${s.kind === 'live' ? 'Live' : 'Test'}\t${s.access === 'write' ? 'Änderungen erlaubt' : 'Nur lesen'}`);
         return 0;
       }
       case 'site test': {
@@ -211,14 +181,17 @@ export async function main(argv: readonly string[]): Promise<number> {
       case 'site access': {
         if (extra !== 'read' && extra !== 'write') throw new UserError('Gib read (nur lesen) oder write (Änderungen erlauben) an.');
         const site = assistant.config.site(need(name, 'Die Seite'));
+        if (extra === 'write' && site.kind === 'live' && site.access !== 'write' && !(await terminal.person(`„${site.name}“ ist live. Dürfen Agenten sie ändern?`))) return 1;
         assistant.config.update((c) => (c.sites.find((s) => s.id === site.id)!.access = extra));
-        print(extra === 'write' ? `Claude darf „${site.name}“ jetzt ändern.${site.kind === 'live' ? ' Vor jeder Änderung wird die Datenbank gesichert.' : ''}` : `„${site.name}“ steht auf „Nur lesen“.`);
+        print(extra === 'write' ? `Agenten dürfen „${site.name}“ jetzt ändern.${site.kind === 'live' ? ' Vor jeder Änderung wird die Datenbank gesichert.' : ''}` : `„${site.name}“ steht auf „Nur lesen“.`);
         return 0;
       }
       case 'site kind': {
         if (extra !== 'test' && extra !== 'live') throw new UserError('Gib test oder live an.');
-        const site = connector.setKind(need(name, 'Die Seite'), extra);
-        print(`„${site.name}“ ist jetzt als ${extra === 'live' ? 'Echt' : 'Test'} eingeordnet. Claude darf ${site.access === 'read' ? 'nur lesen' : 'Änderungen machen'}.`);
+        const before = assistant.config.site(need(name, 'Die Seite'));
+        if (extra === 'test' && before.kind === 'live' && !(await terminal.person(`„${before.name}“ als Test einordnen? Dann wird vor Änderungen nichts mehr gesichert.`))) return 1;
+        const site = connector.setKind(before.id, extra);
+        print(`„${site.name}“ ist jetzt als ${extra === 'live' ? 'Live' : 'Test'} eingeordnet. Agenten dürfen ${site.access === 'read' ? 'nur lesen' : 'Änderungen machen'}.`);
         return 0;
       }
       case 'site password':
@@ -240,7 +213,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       case 'folder add': {
         const folder = approvableFolder(need(name, 'Der Ordner'));
         assistant.config.update((c) => (c.mediaFolders = [...new Set([...c.mediaFolders, folder])]));
-        print(`Claude darf Dateien aus ${folder} hochladen.`);
+        print(`Agenten dürfen Dateien aus ${folder} hochladen.`);
         return 0;
       }
       case 'folder remove': {
@@ -262,15 +235,28 @@ export async function main(argv: readonly string[]): Promise<number> {
       case 'backup restore': {
         const site = assistant.config.site(need(name, 'Die Seite'));
         const id = need(extra, 'Die Sicherung');
-        if (!(await sure(`Die Datenbank von „${site.name}“ auf den Stand ${id} zurücksetzen? Alles, was seitdem auf der Seite entstanden ist, geht verloren.`))) return 1;
+        const question = `Die Datenbank von „${site.name}“ auf den Stand ${id} zurücksetzen? Alles, was seitdem auf der Seite entstanden ist, geht verloren.`;
+        if (!(await (site.kind === 'live' ? terminal.person(question) : sure(question)))) return 1;
         const before = await assistant.restore(site.id, id);
         print(`Zurückgespielt. Der Stand davor liegt in der Sicherung ${before.id}.`);
         return 0;
       }
+      case 'agent list':
+        for (const c of clients.status()) print(`${c.id}\t${c.name}\t${STATES[c.state]}${c.installed || c.state !== 'off' ? '' : ' (nicht gefunden)'}${c.detail ? `\t${c.detail}` : ''}`);
+        return 0;
+      case 'agent connect': {
+        const c = await clients.connect(need(name, 'Der Agent'));
+        print(`${c.name} ist verbunden. ${c.next}`);
+        return 0;
+      }
+      case 'agent disconnect':
+        await clients.disconnect(need(name, 'Der Agent'));
+        print('Die Verbindung ist getrennt.');
+        return 0;
       default: {
         if (command === 'log') {
           for (const e of assistant.journal.list(Number(positionals[0]) || 30)) {
-            print(`${time(e.time)}\t${e.site}\t${e.ok ? 'ok' : e.refused ? 'abgelehnt' : 'Fehler'}\t${e.action} ${e.args.join(' ')}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${e.error}` : ''}`);
+            print(`${time(e.time)}\t${e.site}\t${e.agent ?? '-'}\t${e.ok ? 'ok' : e.refused ? 'abgelehnt' : 'Fehler'}\t${e.action} ${e.args.join(' ')}${e.backup ? `\tSicherung ${e.backup}` : ''}${e.error ? `\t${e.error}` : ''}`);
           }
           return 0;
         }

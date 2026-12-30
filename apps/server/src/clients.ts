@@ -1,29 +1,33 @@
 /**
- * Connects Claude with this program, so that nobody has to edit configuration files.
+ * Connects agents with this program, so that nobody has to edit configuration files.
  *
- *   Claude Desktop   our entry in claude_desktop_config.json. Only this entry is touched, the previous version is kept as
- *                    .bak, and a file that cannot be read completely is not written.
- *   Claude Code      its own command line (`claude mcp add|remove`, for the user). Its file is only read: the format is
- *                    internal and a running Claude Code writes it as well.
+ * Only our entry is touched, the previous version of the file is kept as .bak, and a file that is not understood completely
+ * is not written. Claude Code has its own command line for this (`claude mcp add|remove`, for the user); its file is only
+ * read: the format is internal and a running Claude Code writes it as well.
  *
- * Both start `<launcher> mcp-stdio` themselves, so the window does not have to be open.
+ * All of them start `<launcher> mcp-stdio` themselves, so the window does not have to be open.
  */
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { AGENTS, findCommand, type Agent, type Place } from './agents.js';
+import { isObject, readEntry, writeEntry, type Entry } from './config-file.js';
 import { locations } from './environment.js';
 import { messageOf, UserError } from './errors.js';
 import { run } from './process.js';
 
 export const ENTRY = 'wp-assistant';
-export type ClientId = 'claude-desktop' | 'claude-code';
 
 /** off: no entry · connected: leads to this program · outdated: leads to it in another place · other: to something else */
 export type ClientState = 'off' | 'connected' | 'outdated' | 'other' | 'error';
 
 export interface ClientStatus {
-  id: ClientId;
+  id: string;
   name: string;
+  /** Where people use it. */
+  uses: string;
+  /** What to do after connecting. */
+  next: string;
   installed: boolean;
   state: ClientState;
   /** The other program (state "other") or what is wrong (state "error"). */
@@ -40,160 +44,146 @@ export interface ClientsContext {
   platform?: NodeJS.Platform;
 }
 
-type Json = Record<string, unknown>;
-const isObject = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** How the program is reached and whether it is switched on: replaced as a whole. Other settings of the person stay. */
+const REPLACED = ['type', 'transport', 'command', 'args', 'cwd', 'url', 'serverUrl', 'httpUrl', 'headers', 'http_headers', 'env', 'environment', 'enabled', 'disabled'];
 
 export class Clients {
-  private readonly home: string;
-  private readonly env: NodeJS.ProcessEnv;
-  private readonly platform: NodeJS.Platform;
+  private readonly place: Place;
 
   constructor(private readonly ctx: ClientsContext) {
-    this.home = ctx.home ?? os.homedir();
-    this.env = ctx.env ?? process.env;
-    this.platform = ctx.platform ?? process.platform;
+    this.place = { home: ctx.home ?? os.homedir(), env: ctx.env ?? process.env, platform: ctx.platform ?? process.platform };
   }
 
-  /** The command that Claude starts. */
+  /** The command that agents start. */
   get command(): string[] {
     return this.ctx.stdio;
   }
 
-  private get desktopFile(): string {
-    const config = this.platform === 'darwin' ? path.join(this.home, 'Library', 'Application Support') : this.env.XDG_CONFIG_HOME || path.join(this.home, '.config');
-    return path.join(config, 'Claude', 'claude_desktop_config.json');
-  }
-
-  private get codeFile(): string {
-    return path.join(this.env.CLAUDE_CONFIG_DIR || this.home, '.claude.json');
-  }
-
-  /** Apps started from the desktop often lack the PATH of the shell, so the usual places are searched as well. */
-  private get codeCommand(): string | null {
-    const dirs = [...(this.env.PATH ?? '').split(':').filter((d) => path.isAbsolute(d)), path.join(this.home, '.local/bin'), path.join(this.home, '.claude/local'), '/opt/homebrew/bin', '/usr/local/bin'];
-    const usable = (file: string) => {
-      try {
-        fs.accessSync(file, fs.constants.X_OK);
-        return fs.statSync(file).isFile();
-      } catch {
-        return false;
-      }
-    };
-    return dirs.map((d) => path.join(d, 'claude')).find(usable) ?? null;
+  private agent(id: string): Agent {
+    const agent = AGENTS.find((a) => a.id === id);
+    if (!agent) throw new UserError(`Den Agenten „${id}“ gibt es nicht. Möglich sind: ${AGENTS.map((a) => a.id).join(', ')}`);
+    return agent;
   }
 
   status(): ClientStatus[] {
-    return [
-      { id: 'claude-desktop', name: 'Claude Desktop', installed: fs.existsSync(path.dirname(this.desktopFile)), file: this.desktopFile, ...this.look(this.desktopFile, 'Claude Desktop') },
-      { id: 'claude-code', name: 'Claude Code', installed: this.codeCommand !== null, file: this.codeFile, ...this.look(this.codeFile, 'Claude Code') },
-    ];
+    return AGENTS.map((a) => this.look(a));
   }
 
-  private look(file: string, owner: string): Pick<ClientStatus, 'state' | 'detail'> {
+  private look(a: Agent): ClientStatus {
+    const { id, name, uses, next } = a;
+    const file = a.file(this.place);
+    return { id, name, uses, next, installed: a.found(this.place), file, ...this.state(a, file) };
+  }
+
+  private read(a: Agent, file: string): { text: string; entry: unknown } {
+    let text = '';
+    try {
+      text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new UserError(`Die Konfiguration ist nicht lesbar (${file}): ${messageOf(err)}`);
+    }
+    try {
+      return { text, entry: readEntry(text, a.format, [...a.servers, ENTRY]) };
+    } catch {
+      throw notUnderstood(a, file);
+    }
+  }
+
+  private state(a: Agent, file: string): Pick<ClientStatus, 'state' | 'detail'> {
     let entry: unknown;
     try {
-      entry = serversOf(parse(file, readText(file), owner), file, owner)[ENTRY];
+      ({ entry } = this.read(a, file));
     } catch (err) {
       return { state: 'error', detail: messageOf(err) };
     }
     if (entry === undefined) return { state: 'off' };
-    const { command, args, url } = isObject(entry) ? entry : ({} as Json);
-    const parts = [command, ...(Array.isArray(args) ? args : [])].filter((p): p is string => typeof p === 'string');
-    if (parts.join('\0') === this.ctx.stdio.join('\0')) return { state: 'connected' };
-    if (parts.at(-1) === 'mcp-stdio') return { state: 'outdated', detail: parts[0]! };
-    return { state: 'other', detail: typeof url === 'string' ? url : parts.join(' ') || '?' };
+    const parts = commandOf(entry);
+    if (parts.at(-1) === 'mcp-stdio') {
+      if (isObject(entry) && (entry.enabled === false || entry.disabled === true)) return { state: 'off' };
+      return parts.join('\0') === this.ctx.stdio.join('\0') ? { state: 'connected' } : { state: 'outdated', detail: parts[0]! };
+    }
+    const { url, serverUrl, httpUrl } = isObject(entry) ? entry : ({} as Entry);
+    const address = [url, serverUrl, httpUrl].find((u) => typeof u === 'string');
+    return { state: 'other', detail: (address as string | undefined) ?? (parts.join(' ') || '?') };
   }
 
-  async connect(id: ClientId): Promise<void> {
-    const now = this.status().find((c) => c.id === id)!;
+  /** The complete entry for a file that is still empty, to be copied by hand. */
+  example(id: string): string {
+    const a = this.agent(id);
+    return writeEntry('', a.format, [...a.servers, ENTRY], a.entry(this.ctx.stdio, locations(this.place.env).env));
+  }
+
+  async connect(id: string): Promise<ClientStatus> {
+    const agent = this.agent(id);
+    const now = this.look(agent);
     if (!now.installed) throw new UserError(`${now.name} wurde auf diesem Computer nicht gefunden.`);
     if (now.state === 'error') throw new UserError(now.detail!);
-    if (now.state === 'connected') return;
-    if (id === 'claude-desktop') {
-      const { env } = locations(this.env);
-      return this.editDesktop((old) => ({
-        ...withoutTransport(old), command: this.ctx.stdio[0], args: this.ctx.stdio.slice(1), ...(env ? { env: { ...(isObject(old.env) ? old.env : {}), ...env } } : {}),
-      }));
-    }
+    if (now.state === 'connected') return now;
+    if (agent.ownCommand) await this.addWithCommand(now);
+    else this.edit(agent, now.file, (old) => {
+      const entry = agent.entry(this.ctx.stdio, locations(this.place.env).env);
+      if (!isObject(old) || commandOf(old).at(-1) !== 'mcp-stdio') return entry; // nothing of another program stays
+      const kept = Object.fromEntries(Object.entries(old).filter(([k]) => !REPLACED.includes(k)));
+      const variables = 'environment' in old || 'environment' in entry ? 'environment' : 'env';
+      const env = { ...(isObject(old[variables]) ? old[variables] : {}), ...(isObject(entry[variables]) ? entry[variables] : {}) };
+      return { ...entry, ...kept, ...(Object.keys(env).length ? { [variables]: env } : {}) };
+    });
+    return this.look(agent);
+  }
+
+  async disconnect(id: string): Promise<void> {
+    const agent = this.agent(id);
+    const now = this.look(agent);
+    if (now.state === 'error') throw new UserError(now.detail!);
+    if (now.state === 'off') return;
+    if (now.state === 'other') throw new UserError(`„${ENTRY}“ führt in ${now.name} zu einem anderen Programm (${now.detail}) und wird nicht entfernt.`);
+    if (agent.ownCommand) await this.claude(['mcp', 'remove', '--scope', 'user', ENTRY]);
+    else this.edit(agent, now.file, () => undefined);
+  }
+
+  private async addWithCommand(now: ClientStatus): Promise<void> {
     // "add" refuses a name that exists
-    if (now.state !== 'off') await this.code(['mcp', 'remove', '--scope', 'user', ENTRY]);
+    if (now.state !== 'off') await this.claude(['mcp', 'remove', '--scope', 'user', ENTRY]);
     try {
-      await this.code(['mcp', 'add', '--scope', 'user', ENTRY, '--', ...this.ctx.stdio]);
+      await this.claude(['mcp', 'add', '--scope', 'user', ENTRY, '--', ...this.ctx.stdio]);
     } catch (err) {
       if (now.state === 'off') throw err;
       throw new UserError(`${messageOf(err)}. Der bisherige Eintrag ist schon entfernt. Verbinde ${now.name} noch einmal.`);
     }
   }
 
-  async disconnect(id: ClientId): Promise<void> {
-    const now = this.status().find((c) => c.id === id)!;
-    if (now.state === 'error') throw new UserError(now.detail!);
-    if (now.state === 'off') return;
-    if (now.state === 'other') throw new UserError(`„${ENTRY}“ führt in ${now.name} zu einem anderen Programm (${now.detail}) und wird nicht entfernt.`);
-    if (id === 'claude-desktop') return this.editDesktop(() => undefined);
-    await this.code(['mcp', 'remove', '--scope', 'user', ENTRY]);
-  }
-
-  private async code(args: string[]): Promise<void> {
-    const command = this.codeCommand;
+  private async claude(args: string[]): Promise<void> {
+    const { home, env: all } = this.place;
+    const command = findCommand('claude', this.place) ?? findCommand('claude', { ...this.place, env: { PATH: path.join(home, '.claude/local') } });
     if (!command) throw new UserError('Claude Code wurde auf diesem Computer nicht gefunden.');
     // Without the variables of a Claude Code session this program may have been started from.
-    const env = Object.fromEntries(Object.entries(this.env).filter(([k]) => !/^CLAUDE(CODE$|_CODE_)/.test(k)));
+    const env = Object.fromEntries(Object.entries(all).filter(([k]) => !/^CLAUDE(CODE$|_CODE_)/.test(k)));
     // Installed with npm, claude is a script that needs the "node" next to it.
-    const r = await run(command, args, { timeoutMs: 30_000, env: { ...env, HOME: this.home, PATH: `${path.dirname(command)}:${this.env.PATH ?? ''}` } });
+    const r = await run(command, args, { timeoutMs: 30_000, env: { ...env, HOME: home, PATH: `${path.dirname(command)}:${all.PATH ?? ''}` } });
     if (r.code !== 0) throw new UserError(`Claude Code hat den Eintrag nicht geändert: ${(r.stderr.trim() || r.stdout.toString('utf8').trim() || 'keine Antwort').slice(0, 500)}`);
   }
 
-  private editDesktop(change: (old: Json) => Json | undefined): void {
-    const file = this.desktopFile;
-    const text = readText(file);
-    const data = parse(file, text, 'Claude Desktop', keepNumber);
-    const servers = serversOf(data, file, 'Claude Desktop');
-    const entry = change(isObject(servers[ENTRY]) ? servers[ENTRY] : {});
-    if (entry) servers[ENTRY] = entry;
-    else delete servers[ENTRY];
-    data.mcpServers = servers;
-    const indent = /^\s*\{[ \t]*\r?\n([ \t]+)"/.exec(text)?.[1] ?? '  ';
-    replaceFile(file, `${JSON.stringify(data, null, indent)}\n`);
+  private edit(a: Agent, file: string, change: (old: unknown) => Entry | undefined): void {
+    const { text, entry } = this.read(a, file);
+    let result: string;
+    try {
+      result = writeEntry(text, a.format, [...a.servers, ENTRY], change(entry));
+    } catch {
+      throw notUnderstood(a, file);
+    }
+    replaceFile(file, result);
   }
 }
 
-/** Settings that the person or Claude added to our entry stay; how the program is reached is replaced as a whole. */
-function withoutTransport(entry: Json): Json {
-  return Object.fromEntries(Object.entries(entry).filter(([k]) => !['type', 'command', 'args', 'url', 'headers'].includes(k)));
+function notUnderstood(a: Agent, file: string): UserError {
+  return new UserError(`Die Konfiguration von ${a.name} hat einen Fehler oder ist ungewöhnlich aufgebaut und wird deshalb nicht verändert. Bitte prüfe die Datei: ${file}`);
 }
 
-function readText(file: string): string {
-  try {
-    return fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '';
-    throw new UserError(`Die Konfiguration ist nicht lesbar (${file}): ${messageOf(err)}`);
-  }
-}
-
-/** For JSON.parse: numbers that would be written differently (large ones, 1.0) stay as they are in the file. */
-function keepNumber(_key: string, value: unknown, { source }: { source?: string } = {}): unknown {
-  const { rawJSON } = JSON as unknown as { rawJSON: (text: string) => unknown };
-  return typeof value === 'number' && source !== undefined && String(value) !== source ? rawJSON(source) : value;
-}
-
-function parse(file: string, text: string, owner: string, reviver?: typeof keepNumber): Json {
-  if (!text.trim()) return {};
-  let data: unknown;
-  try {
-    data = JSON.parse(text, reviver);
-  } catch {
-    throw new UserError(`Die Konfiguration von ${owner} ist kein gültiges JSON und wird nicht verändert. Bitte prüfe die Datei: ${file}`);
-  }
-  if (isObject(data)) return data;
-  throw new UserError(`Die Konfiguration von ${owner} hat ein unerwartetes Format und wird nicht verändert: ${file}`);
-}
-
-function serversOf(data: Json, file: string, owner: string): Json {
-  const servers = data.mcpServers ?? {};
-  if (isObject(servers)) return servers;
-  throw new UserError(`Die Konfiguration von ${owner} hat ein unerwartetes Format und wird nicht verändert: ${file}`);
+/** Program and arguments in any of the ways the agents write them down. */
+function commandOf(entry: unknown): string[] {
+  if (!isObject(entry)) return [];
+  const { command, args } = isObject(entry.transport) ? entry.transport : entry;
+  return [command, args].flat().filter((p): p is string => typeof p === 'string');
 }
 
 /** Keeps the previous version as .bak and replaces the file in one step. A symbolic link stays one. */
@@ -204,7 +194,7 @@ function replaceFile(file: string, text: string): void {
     if (fs.existsSync(target)) {
       mode = fs.statSync(target).mode & 0o777;
       fs.copyFileSync(target, `${target}.bak`);
-    }
+    } else fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
     const temp = `${target}.${process.pid}.tmp`;
     fs.writeFileSync(temp, text, { mode });
     fs.renameSync(temp, target);

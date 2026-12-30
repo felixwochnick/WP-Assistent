@@ -1,5 +1,5 @@
 /**
- * What the window can ask for. The person sits in front of it, so this includes what Claude has no tool for: access level,
+ * What the window can ask for. The person sits in front of it, so this includes what agents have no tool for: access level,
  * approved folders, putting backups back. The window imports the types of this file, nothing else.
  */
 import fs from 'node:fs';
@@ -128,12 +128,13 @@ export function createApi({ paths, assistant, keyring, clients, autostart, servi
       return { folder };
     }),
     'folder-remove': action(z.object({ folder: z.string() }), (i) => void config.update((c) => (c.mediaFolders = c.mediaFolders.filter((f) => f !== i.folder)))),
-    journal: action(z.object({ limit: z.number().int().min(1).max(1000) }), (i) => assistant.journal.list(i.limit)),
+    journal: action(z.object({ limit: z.number().int().min(1).max(1000), site: z.string().optional() }), (i) => assistant.journal.list(i.limit, i.site)),
+    overview: action(none, () => assistant.overview()),
 
-    // ---------------------------------------------------------------------------------------- Claude, autostart
+    // ---------------------------------------------------------------------------------------- agents, autostart
     clients: action(none, () => ({ clients: clients.status(), stdio: clients.command })),
-    'client-connect': action(z.object({ client: z.enum(['claude-desktop', 'claude-code']) }), (i) => clients.connect(i.client)),
-    'client-disconnect': action(z.object({ client: z.enum(['claude-desktop', 'claude-code']) }), (i) => clients.disconnect(i.client)),
+    'client-connect': action(z.object({ client: z.string() }), (i) => clients.connect(i.client)),
+    'client-disconnect': action(z.object({ client: z.string() }), (i) => clients.disconnect(i.client)),
     autostart: action(z.object({ enabled: z.boolean() }), (i) => autostart.set(i.enabled)),
   };
 

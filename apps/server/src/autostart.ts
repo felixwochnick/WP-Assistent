@@ -22,7 +22,7 @@ export function autostartEntry(command: readonly string[]): string {
   return `[Desktop Entry]
 Type=Application
 Name=WP-Assistent
-Comment=Verbindet Claude mit deinen WordPress-Seiten
+Comment=Verbindet KI-Agenten mit deinen WordPress-Seiten
 ${execLine(command)}
 Terminal=false
 X-GNOME-Autostart-enabled=true
