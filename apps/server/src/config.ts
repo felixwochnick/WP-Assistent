@@ -77,7 +77,7 @@ export class ConfigStore {
     const checked = parse(configSchema, config, 'The configuration');
     const ids = checked.sites.map((s) => s.id);
     const twice = ids.find((id, i) => ids.indexOf(id) !== i);
-    if (twice) throw new UserError(`There is already a site "${twice}".`);
+    if (twice) throw new UserError(`There is already a site "${twice}".`, `Eine Seite „${twice}“ gibt es schon.`);
     writeFileAtomic(this.file, `${JSON.stringify(checked, null, 2)}\n`);
     return checked;
   }

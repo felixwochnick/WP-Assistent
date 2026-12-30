@@ -13,7 +13,7 @@ import { UserError } from './errors.js';
 const SAFE = /^(?![=%])[A-Za-z0-9_@%+=:,./-]+$/;
 
 export function quoteArg(arg: string): string {
-  if (arg.includes('\0')) throw new UserError('An argument contains a NUL character.');
+  if (arg.includes('\0')) throw new UserError('An argument contains a NUL character.', 'Der Befehl enthält ein ungültiges Zeichen.');
   if (arg === '') return "''";
   if (SAFE.test(arg)) return arg;
   return arg.replace(/'+|\\+|[^'\\]+/g, (part) => {

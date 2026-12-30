@@ -65,18 +65,18 @@ export function isReadCommand(args: readonly string[]): boolean {
 
 /** Throws a UserError when the arguments are not allowed. */
 export function checkArgs(args: readonly string[], mode: 'read' | 'write'): void {
-  if (Buffer.byteLength(quote(args)) > MAX_LINE) throw new UserError('The command is too long. Pass long content through stdin (wp_write) and use "-" in its place.');
+  if (Buffer.byteLength(quote(args)) > MAX_LINE) throw new UserError('The command is too long. Pass long content through stdin (wp_write) and use "-" in its place.', 'Der Befehl ist zu lang.');
   for (const arg of args) {
     const name = optionName(arg);
     if (name === null) continue;
-    if (REDIRECTS.has(name)) throw new UserError(`The option --${name} is not allowed: the site is chosen with the "site" parameter.`);
-    if (mode === 'read' && (NOT_FOR_READING.has(name) || arg === '--')) throw new UserError(`The option ${arg.split('=')[0]} is not allowed in wp_read.`);
+    if (REDIRECTS.has(name)) throw new UserError(`The option --${name} is not allowed: the site is chosen with the "site" parameter.`, `Die Option --${name} ist nicht erlaubt.`);
+    if (mode === 'read' && (NOT_FOR_READING.has(name) || arg === '--')) throw new UserError(`The option ${arg.split('=')[0]} is not allowed in wp_read.`, `Die Option ${arg.split('=')[0]} ist beim Lesen nicht erlaubt.`);
   }
   const command = positionals(args);
-  if (!command.length) throw new UserError('The command is missing, e.g. ["plugin", "list"].');
-  if (command[0]!.startsWith('@')) throw new UserError('WP-CLI aliases (@name) are not allowed: the site is chosen with the "site" parameter.');
+  if (!command.length) throw new UserError('The command is missing, e.g. ["plugin", "list"].', 'Der Befehl fehlt.');
+  if (command[0]!.startsWith('@')) throw new UserError('WP-CLI aliases (@name) are not allowed: the site is chosen with the "site" parameter.', 'Kurznamen von WP-CLI (@name) sind nicht erlaubt.');
   if (mode === 'write') return;
-  if (!isReadCommand(args)) throw new UserError(`"wp ${command.slice(0, 3).join(' ')}" is not one of the reading commands. Use wp_write if the user wants it.`);
+  if (!isReadCommand(args)) throw new UserError(`"wp ${command.slice(0, 3).join(' ')}" is not one of the reading commands. Use wp_write if the user wants it.`, 'Dieser Befehl gehört nicht zu denen, die nur lesen.');
   if (command[0] === 'user') checkUserFields(args, command);
 }
 
@@ -85,12 +85,12 @@ function checkUserFields(args: readonly string[], command: readonly string[]): v
   const fields = values('field', 'fields');
   if (command[1] === 'get' || command[1] === 'list') {
     const other = fields.filter((f) => !USER_FIELDS.has(f.toLowerCase().replace(/^user_/, '')));
-    if (other.length) throw new UserError(`wp_read does not show ${other.join(', ')} of users. Allowed: ${[...USER_FIELDS].join(', ')}.`);
+    if (other.length) throw new UserError(`wp_read does not show ${other.join(', ')} of users. Allowed: ${[...USER_FIELDS].join(', ')}.`, `Diese Angaben zu Benutzern gibt es beim Lesen nicht: ${other.join(', ')}.`);
   }
   if (command[1] === 'meta') {
     const keys = command[2] === 'list' ? values('keys') : command.slice(4);
-    if (!keys.length) throw new UserError('Name the values that you need: ["user", "meta", "list", "1", "--keys=nickname,description"]. The complete list contains sessions and application passwords.');
-    if (keys.some((k) => SECRET.test(k))) throw new UserError('wp_read does not show passwords, keys or sessions of users.');
+    if (!keys.length) throw new UserError('Name the values that you need: ["user", "meta", "list", "1", "--keys=nickname,description"]. The complete list contains sessions and application passwords.', 'Die ganze Liste zu einem Benutzer enthält auch Zugänge und gibt es deshalb nicht.');
+    if (keys.some((k) => SECRET.test(k))) throw new UserError('wp_read does not show passwords, keys or sessions of users.', 'Passwörter, Schlüssel und Sitzungen von Benutzern gibt es beim Lesen nicht.');
   }
 }
 
