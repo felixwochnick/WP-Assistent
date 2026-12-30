@@ -1,0 +1,28 @@
+{
+  "name": "@wp-assistant/website",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Project website of WP-Assistent (GitHub Pages, German).",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "nuxt dev",
+    "build": "nuxt build --preset github_pages",
+    "typecheck": "nuxt typecheck",
+    "preview": "pnpm dlx serve .output/public",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@fontsource-variable/sofia-sans": "^6.0.0",
+    "@fontsource-variable/sofia-sans-condensed": "^6.0.0",
+    "@fontsource-variable/sometype-mono": "^6.0.0",
+    "@iconify-json/lucide": "^1.2.156",
+    "@nuxt/ui": "^4.12.2",
+    "nuxt": "^4.6.4",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vue-tsc": "^3.4.5"
+  }
+}
