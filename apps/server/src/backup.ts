@@ -2,7 +2,6 @@
  * Database backups before changes on live sites. They are kept on this computer, because on a hosting package nobody can
  * tell which folders of the server are public.
  */
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform, Writable } from 'node:stream';
@@ -22,7 +21,9 @@ export interface Backup {
 /** mariadb-dump and mysqldump write this only at the very end. */
 const COMPLETE = /-- Dump completed[^\n]*\s*$/;
 const TIMEOUT = 30 * 60_000;
-const ID = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
+/** Date and time (UTC) to the millisecond, so that sorting by id is sorting by age: 20261230-020027-123 */
+const ID = /^\d{8}-\d{6}-\d{3}$/;
+const idAt = (ms: number) => new Date(ms).toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
 
 /** Remembers the last bytes that pass through. */
 function tail(size = 512): Transform & { text(): string } {
@@ -69,7 +70,9 @@ export class Backups {
   /** Saves the database completely or throws. `spare`: a backup that must not be rotated out. */
   async create(site: Site, spare?: string): Promise<Backup> {
     fs.mkdirSync(this.folder(site.id), { recursive: true, mode: 0o700 });
-    const id = `${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${crypto.randomBytes(2).toString('hex')}`;
+    let now = Date.now();
+    while (fs.existsSync(this.file(site.id, idAt(now)))) now++;
+    const id = idAt(now);
     const file = this.file(site.id, id);
     const part = `${file}.part`;
     try {
