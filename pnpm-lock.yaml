@@ -194,6 +194,15 @@ importers:
 
   apps/desktop:
     dependencies:
+      '@fontsource-variable/sofia-sans':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/sofia-sans-condensed':
+        specifier: ^6.0.0
+        version: 6.0.0
+      '@fontsource-variable/sometype-mono':
+        specifier: ^6.0.0
+        version: 6.0.0
       '@iconify-json/lucide':
         specifier: ^1.2.156
         version: 1.2.170
@@ -213,6 +222,9 @@ importers:
       '@tauri-apps/cli':
         specifier: ^2.12.6
         version: 2.13.1
+      axe-core:
+        specifier: ^4.10.0
+        version: 4.14.1
       playwright-core:
         specifier: ^1.61.0
         version: 1.66.1
@@ -220,7 +232,7 @@ importers:
         specifier: ~5.9.3
         version: 5.9.3
       vue-tsc:
-        specifier: ^3.2.0
+        specifier: ^3.4.5
         version: 3.4.5(typescript@5.9.3)
 
   apps/server:
@@ -607,6 +619,15 @@ packages:
     resolution: {integrity: sha512-M/rz+q5wlYp4F/lb7fb6Z+BdHu8A7NDOU6EBX+JZx62VlvQkYs2l3kCM/AyyNd1pu8BEwWMgTfwC6K78FmTJGw==}
     peerDependencies:
       vue: '>=3.3.0'
+
+  '@fontsource-variable/sofia-sans-condensed@6.0.0':
+    resolution: {integrity: sha512-Q540qMC9zW8z2uP8bioOFHBL6H0qz44T1cMfSzossX6IMy9E+na+mMvVCVcFD6YxlGT9fRJL64gcznRjeMYF9w==}
+
+  '@fontsource-variable/sofia-sans@6.0.0':
+    resolution: {integrity: sha512-7kKGeGHo5G6UldDBR0lgQ1DQKLRevh4ZfyMJetU85D+COhSg/ioyD6cNLg32lnohe5VHugK1Ib9+OQRsAskJGw==}
+
+  '@fontsource-variable/sometype-mono@6.0.0':
+    resolution: {integrity: sha512-sV8pi0n9w2R4rWgFUX0E3o35HA3MT9WpzXwjSJqqYmeu8pVL3c+QkN+abXWN3FFUHZkyrWkleMX4Pj+jRR3riw==}
 
   '@hono/node-server@2.2.0':
     resolution: {integrity: sha512-eRiJ2DMgLE5RPSUmU/MApJpXf5TqK3RnGdqXldPExzX/90FdXN4o92r4TDSXowMSEJ6HSNJB6XfBiuiGsqdP4g==}
@@ -2106,6 +2127,10 @@ packages:
 
   avvio@9.3.1:
     resolution: {integrity: sha512-QyTKW61/qlba+cUQBm/sT9X8lri4UdomqSDwCnrnj1IvLVDRRiXRkz4CgBRWB+/cmfC7SK5WQc8T1vSdGvaUcQ==}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   b4a@1.9.1:
     resolution: {integrity: sha512-wQ4kgHP47WD4hWCOU8O5F+uqRpalCJLHxWmuY8KSjg2TttSIe7UP/MRvXHQi7jiV5B6N0aVWnMEZed0rDYtGdg==}
@@ -4601,6 +4626,12 @@ snapshots:
       '@floating-ui/utils': 0.2.13
       vue: 3.5.48(typescript@5.9.3)
 
+  '@fontsource-variable/sofia-sans-condensed@6.0.0': {}
+
+  '@fontsource-variable/sofia-sans@6.0.0': {}
+
+  '@fontsource-variable/sometype-mono@6.0.0': {}
+
   '@hono/node-server@2.2.0(hono@4.13.28)':
     dependencies:
       hono: 4.13.28
@@ -6395,6 +6426,8 @@ snapshots:
     dependencies:
       '@fastify/error': 4.3.0
       fastq: 1.20.5
+
+  axe-core@4.14.1: {}
 
   b4a@1.9.1: {}
 
