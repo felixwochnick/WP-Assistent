@@ -6,7 +6,7 @@ import type { ActionOutput } from '../../../../server/src/api'
 const route = useRoute()
 const router = useRouter()
 const { state, sites, connections, running, refresh, checkSite, checkNewSites } = useAssistant()
-const { busy, attempt } = useAttempt()
+const { busy, attempt, load } = useAttempt()
 const toast = useToast()
 
 const id = computed(() => String(route.params.id))
@@ -61,7 +61,7 @@ const backups = ref<Backup[] | null>(null)
 const loadBackups = async () => {
   backups.value = await ask('backups', { site: id.value })
 }
-watch(() => running.value && tab.value === 'sicherungen', (show) => { if (show) void attempt('backups', loadBackups) }, { immediate: true })
+watch(() => running.value && tab.value === 'sicherungen', (show) => { if (show) void load(loadBackups) }, { immediate: true })
 const restoring = ref<Backup | null>(null)
 const restoreOpen = ref(false)
 const restore = () => attempt('restore', async () => {

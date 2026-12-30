@@ -1,18 +1,18 @@
 <script setup lang="ts">
 /** Every command, newest first. */
 const { running, sites } = useAssistant()
-const { attempt } = useAttempt()
+const { load } = useAttempt()
 const LIMIT = 200
 const entries = ref<JournalEntry[] | null>(null)
 const site = ref('all')
 const changesOnly = ref(false)
 
-const load = async () => {
+const look = async () => {
   entries.value = await ask('journal', { limit: LIMIT })
 }
-watch(running, (now) => { if (now) void attempt('load', load) }, { immediate: true })
+watch(running, (now) => { if (now) void load(look) }, { immediate: true })
 const timer = setInterval(() => {
-  if (running.value && document.visibilityState === 'visible') load().catch(() => {})
+  if (running.value && document.visibilityState === 'visible') look().catch(() => {})
 }, 5000)
 onBeforeUnmount(() => clearInterval(timer))
 

@@ -3,23 +3,23 @@
 import type { ActionOutput } from '../../../server/src/api'
 
 const { running, refresh } = useAssistant()
-const { busy, attempt } = useAttempt()
+const { busy, attempt, load } = useAttempt()
 const folders = ref<ActionOutput<'folders'> | null>(null)
 
-async function load() {
+const look = async () => {
   folders.value = await ask('folders')
 }
-watch(running, (now) => { if (now) void attempt('load', load) }, { immediate: true })
+watch(running, (now) => { if (now) void load(look) }, { immediate: true })
 
 const add = () => attempt('add', async () => {
   const folder = await call('pick_folder', { title: 'Ordner mit Bildern und anderen Medien wählen' })
   if (!folder) return
   await ask('folder-add', { folder })
-  await Promise.all([load(), refresh()])
+  await Promise.all([look(), refresh()])
 })
 const remove = (folder: string) => attempt(folder, async () => {
   await ask('folder-remove', { folder })
-  await Promise.all([load(), refresh()])
+  await Promise.all([look(), refresh()])
 }, 'Der Ordner ist nicht mehr freigegeben')
 </script>
 
