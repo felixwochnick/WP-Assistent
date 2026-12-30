@@ -9,7 +9,7 @@ useHead({ title: () => (missing.value ? 'Seite nicht gefunden' : 'Fehler') })
 <template>
   <UApp>
     <UContainer as="main" class="py-24">
-      <h1 class="text-5xl leading-none">
+      <h1>
         {{ missing ? 'Diese Adresse gibt es hier nicht' : 'Die Seite lässt sich nicht anzeigen' }}
       </h1>
       <p class="mt-6">

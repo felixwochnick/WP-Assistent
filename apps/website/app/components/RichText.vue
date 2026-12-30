@@ -1,9 +1,14 @@
 <script setup lang="ts">
-// Renders `code` in a text as an element, never as HTML.
+// Renders `code` in a text as an element, never as HTML, and keeps names with a hyphen on one line.
 const props = defineProps<{ text: string }>()
-const parts = computed(() => props.text.split(/(`[^`]+`)/).filter(Boolean))
+const parts = computed(() => props.text.split(/(`[^`]+`|WP-Assistent|WP-CLI|Test-Seiten?|Live-Seiten?)/).filter(Boolean).map((text, i) => ({
+  id: i,
+  text: text.replaceAll('`', ''),
+  code: text.startsWith('`'),
+  name: /^(WP|Test|Live)-\w+$/.test(text)
+})))
 </script>
 
 <template>
-  <span><template v-for="(part, i) in parts" :key="i"><code v-if="part.startsWith('`')" class="rounded-sm bg-elevated px-1 py-0.5 text-[0.88em]"><CommandText :text="part.slice(1, -1)" /></code><template v-else>{{ part }}</template></template></span>
+  <span><template v-for="part in parts" :key="part.id"><code v-if="part.code" class="text-[0.875em] text-highlighted"><CommandText :text="part.text" /></code><span v-else-if="part.name" class="whitespace-nowrap">{{ part.text }}</span><template v-else>{{ part.text }}</template></template></span>
 </template>

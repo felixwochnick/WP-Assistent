@@ -1,265 +1,323 @@
 <script setup lang="ts">
-const REQUESTS = [
-  { area: 'Plugins und Themes', text: 'Welche Plugins haben Updates? Aktualisiere sie auf der Testseite.' },
-  { area: 'Einstellungen', text: 'Stell die Zeitzone auf Berlin.' },
-  { area: 'Benutzer', text: 'Leg ein Konto mit der Rolle Redakteur an.' },
-  { area: 'Inhalte', text: 'Ändere die Öffnungszeiten auf der Kontaktseite.' },
-  { area: 'Medien', text: 'Lade das Teamfoto hoch und schreib einen Alt-Text dazu.' }
+const LEAD = 'WP-Assistent gibt deinem Agenten über SSH und WP-CLI Zugriff auf deine eigenen Seiten und die deiner Kunden. Du legst je Seite fest, was erlaubt ist. Vor jeder Änderung an einer Live-Seite wird die Datenbank gesichert.'
+const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot', 'Gemini']
+
+const MEDIA = [
+  { title: 'Von deinem Rechner', text: 'Nur aus Ordnern, die du freigibst. Versteckte Dateien bleiben außen vor. Ein Bild, das du nur in den Chat ziehst, kommt bei WP-Assistent nicht an.' },
+  { title: 'Über einen https-Link', text: 'Entsteht ein Bild oder Video bei einem Dienst wie Higgsfield, gibt der Agent den Link weiter. Dein Rechner lädt die Datei und bringt sie in die Mediathek. Adressen in deinem eigenen Netz sind gesperrt.' },
+  { title: 'Formate', text: 'Bilder als JPEG, PNG, GIF, WebP oder AVIF, Videos als MP4, MOV oder WebM, Ton als MP3, M4A, WAV oder OGG, Dokumente als PDF. Höchstens 200 MB pro Datei. SVG lehnt WordPress von sich aus ab.' },
+  { title: 'Angaben', text: 'Titel, Alt-Text und Bildunterschrift, auf Wunsch gleich als Beitragsbild.' }
 ]
 
-const STATUS = [
-  { part: 'App und Befehlszeile für Linux', state: 'Vorhanden', icon: 'i-lucide-check', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
-  { part: 'Seiten bei einem Hoster', state: 'Nicht getestet', icon: 'i-lucide-circle-help', text: 'Eine Prüfung mit einer Seite bei IONOS ist geplant.' },
-  { part: 'macOS auf Apple Silicon', state: 'Geplant', icon: 'i-lucide-calendar', text: 'Kommt nach Linux.' }
-]
-
-const FLOW = [
-  { title: 'Seite verbinden', text: 'Du gibst den SSH-Zugang an, mit Schlüssel oder Passwort, und bestätigst den Fingerabdruck des Servers. WordPress und WP-CLI sucht die App selbst.' },
-  { title: 'Claude verbinden', text: 'Ein Klick trägt WP-Assistent in Claude Desktop oder Claude Code ein. Claude startet ihn danach von selbst.' },
-  { title: 'Auf Zuruf arbeiten', text: 'Du schreibst, was du brauchst. Claude sieht sich die Seite an und ändert sie, wenn du Änderungen erlaubt hast.' }
-]
-
-const NEEDS = [
-  'Linux mit `ssh`. Für Passwörter außerdem einen Schlüsselbund (GNOME, KDE) mit `secret-tool`; das Paket heißt `libsecret-tools` (Debian, Ubuntu) oder `libsecret` (Arch, Fedora).',
-  'Eine WordPress-Seite mit SSH-Zugang und WP-CLI, direkt auf dem Server oder in einem Docker-Container.',
-  'Claude Desktop oder Claude Code.'
-]
-
-const COMMANDS = `wp-assistant site add "Meine Seite" --host ssh.example.org --user web123 --password --live
-wp-assistant folder add ~/Bilder/Webseite
-wp-assistant mcp-config
-wp-assistant help`
-
-const FORMATS = [
-  { kind: 'Bilder', types: 'JPEG, PNG, GIF, WebP, AVIF' },
-  { kind: 'Videos', types: 'MP4, MOV, WebM' },
-  { kind: 'Ton', types: 'MP3, M4A, WAV, OGG' },
-  { kind: 'Dokumente', types: 'PDF' }
+const AGENT_NOTES = [
+  { title: 'Nur der eigene Eintrag', text: 'In den Dateien anderer Programme ändert die App nichts außer ihrem Eintrag. Die vorige Fassung bleibt als `.bak` daneben liegen.' },
+  { title: 'Der Name im Protokoll', text: 'Das Protokoll nennt jeden Agenten so, wie er sich selbst vorstellt. Das ist eine Auskunft, kein Beweis.' },
+  { title: 'Einschränkung bei ChatGPT', text: 'In der ChatGPT-App funktionieren lokale Werkzeuge laut Nutzerberichten nur unter „Work“ und in Codex, nicht im normalen Chat.' }
 ]
 
 const SAFETY = [
-  { title: 'Echte Seiten sind zuerst nur lesbar', text: 'Claude kann sie ansehen, aber nicht ändern, bis du es erlaubst. WP-Assistent gibt Claude kein Werkzeug, um das selbst umzustellen.' },
-  { title: 'Vor jeder Änderung eine Sicherung', text: 'Auf echten Seiten wird vorher die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert nichts. Die letzten zehn Sicherungen bleiben, und du kannst sie in der App zurückspielen.' },
-  { title: 'Alles steht im Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Ergebnis und zugehöriger Sicherung, auch was abgelehnt wurde.' },
-  { title: 'Das Passwort bleibt im Schlüsselbund', text: 'Du gibst es einmal ein. Es liegt nur im Schlüsselbund deines Systems. Claude, das Protokoll und die Konfiguration sehen es nie.' },
-  { title: 'Kein unbekannter Server', text: 'Die App zeigt den Fingerabdruck des Servers, und du bestätigst ihn. Ändert er sich später, bricht die Verbindung ab.' }
+  { title: 'Freigeben kannst nur du', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso wenn du die Seite als Test einordnest oder eine Sicherung zurückspielst. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug zum Freigeben bekommen Agenten nicht.' },
+  { title: 'Ohne Sicherung keine Änderung', text: 'Vor jeder Änderung einer Live-Seite wird ihre Datenbank auf deinem Rechner gesichert. Klappt das nicht, passiert auf der Seite nichts. Die letzten zehn Sicherungen bleiben. Spielst du eine zurück, wird der aktuelle Stand vorher auch gesichert.' },
+  { title: 'Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Agent, Ergebnis und zugehöriger Sicherung. Abgelehnte Befehle stehen ebenfalls darin.' },
+  { title: 'Passwort im Schlüsselbund', text: 'Ein SSH-Passwort liegt nur im Schlüsselbund deines Systems. Agenten, Protokoll und Konfiguration sehen es nie. Die Anmeldung mit SSH-Schlüssel geht genauso.' },
+  { title: 'Bestätigter Server', text: 'Beim Verbinden zeigt die App den Fingerabdruck des Servers, und du bestätigst ihn. Ändert er sich später, bricht die Verbindung ab.' },
+  { title: 'Nichts auf der Seite, nichts im Netz', text: 'WP-Assistent braucht kein Plugin auf der Seite und ist nur auf deinem Rechner erreichbar. Zum Server geht es mit dem SSH-Programm deines Systems.' }
 ]
 
 const LIMITS = [
-  { title: 'Erlaubte Änderungen reichen weit', text: 'Claude kann dann alles, was dein SSH-Benutzer kann, auch PHP-Code ausführen. Bei einem Hosting-Paket betrifft das womöglich weitere Seiten im selben Paket.' },
-  { title: 'Claude Code hat eine eigene Befehlszeile', text: 'Je nach deinen Einstellungen führt es dort selbst Befehle aus, also auch die von WP-Assistent. Erlaube ihm Befehle mit `wp-assistant` nicht dauerhaft, sonst kann es eine echte Seite selbst freigeben. Claude Desktop hat keine solche Befehlszeile.' },
-  { title: 'Was Claude liest, geht an Anthropic', text: 'Das können personenbezogene Daten sein, zum Beispiel Benutzer oder Bestellungen, und Zugangsdaten, die ein Plugin in seinen Einstellungen ablegt. Kläre das, bevor du solche Seiten verbindest.' },
-  { title: 'Gesichert wird nur die Datenbank', text: 'Gelöschte Dateien kommen damit nicht zurück, und hochgeladene verschwinden nicht. Tabellen, die erst nach der Sicherung entstanden sind, bleiben stehen.' },
-  { title: 'Testseiten werden nicht gesichert', text: 'Claude darf sie sofort ändern. Ordne eine Seite, auf die es ankommt, deshalb immer als echte Seite ein.' },
-  { title: 'Nicht in der ersten Version', text: 'Claude im Browser oder auf dem Handy, Hoster ohne SSH, Umzug zu einem anderen Hoster, gekaufte Plugins als ZIP-Datei und Windows.' }
+  { title: 'Erlaubte Änderungen reichen so weit wie dein SSH-Benutzer', text: 'Ein Agent kann dann alles, was dieser Benutzer kann, auch PHP ausführen. Bei einem Hosting-Paket betrifft das womöglich weitere Seiten im selben Paket.' },
+  { title: 'Die Freigabe lässt sich absichtlich umgehen', text: 'Ein Agent, der auf deinem Rechner mit deinen Rechten läuft, käme zum Beispiel über die Konfigurationsdatei daran vorbei. Erlaube ihm Befehle mit `wp-assistant` deshalb nicht dauerhaft.' },
+  { title: 'Was ein Agent liest, geht an seinen Anbieter', text: 'Das können personenbezogene Daten und Bestellungen sein oder Schlüssel, die ein Plugin in seinen Optionen ablegt. Kläre das, bevor du solche Seiten verbindest.' },
+  { title: 'Gesichert wird nur die Datenbank', text: 'Gelöschte Dateien kommen damit nicht zurück, hochgeladene verschwinden nicht. Tabellen, die erst nach der Sicherung entstanden sind, bleiben stehen.' },
+  { title: 'Test-Seiten werden nicht gesichert', text: 'Agenten dürfen sie sofort ändern. Ordne eine Seite, auf die es ankommt, deshalb immer als Live ein.' },
+  { title: 'Nicht in dieser Version', text: 'Agenten im Browser oder auf dem Handy, Hoster ohne SSH, Umzug zu einem anderen Hoster, gekaufte Plugins als ZIP-Datei und Windows.' }
+]
+
+const NEEDS = [
+  'Linux mit `ssh`',
+  'Für die Anmeldung mit Passwort: ein Schlüsselbund (GNOME, KDE) und `secret-tool`, im Paket `libsecret-tools` (Debian, Ubuntu) oder `libsecret` (Arch, Fedora)',
+  'Eine WordPress-Seite mit SSH-Zugang und WP-CLI, direkt auf dem Server oder in einem Docker-Container',
+  'Ein Agent aus der Liste oben'
+]
+
+const COMMANDS = `wp-assistant site add "Kanzlei" --host ssh.example.org --user web123 --password --live
+wp-assistant site test kanzlei
+wp-assistant folder add ~/Bilder/Webseiten
+wp-assistant agent connect codex
+wp-assistant log
+wp-assistant help`
+
+const STATUS = [
+  { part: 'App und Befehlszeile für Linux', state: 'Vorhanden', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
+  { part: 'Seiten bei einem Hoster', state: 'Nicht getestet', text: 'Eine Prüfung ist geplant.' },
+  { part: 'macOS auf Apple Silicon', state: 'Geplant', text: 'Kommt nach Linux.' }
 ]
 </script>
 
 <template>
   <div>
-    <section aria-labelledby="top-title" class="pb-14 pt-10 lg:pb-20 lg:pt-16">
+    <section aria-labelledby="top-title">
       <UContainer>
-        <div class="grid items-end gap-x-14 gap-y-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-          <h1 id="top-title" class="text-[2.75rem] leading-[0.98] sm:text-6xl lg:text-7xl">
-            Pflege deine <span class="whitespace-nowrap">WordPress-Seiten</span> im Gespräch mit Claude
+        <div class="grid items-end gap-y-6 pb-10 pt-12 lg:grid-cols-[13fr_7fr] lg:pt-16">
+          <h1 id="top-title" class="text-wrap! lg:pr-10">
+            KI-Agenten pflegen deine <span class="whitespace-nowrap">WordPress-Seiten.</span><br>Du behältst die Kontrolle.
           </h1>
-          <div class="max-w-[60ch] space-y-4">
-            <p class="text-xl leading-normal">
-              WP-Assistent läuft auf deinem Rechner und verbindet Claude per SSH mit deinen Seiten: für Plugins, Themes,
-              Einstellungen, Benutzer, Inhalte und Medien.
+          <div class="max-w-[60ch]">
+            <p class="text-lg leading-7">
+              <RichText :text="LEAD" />
             </p>
-            <p class="text-muted">
-              Das Projekt steht am Anfang. Es gibt eine Vorabversion für Linux, getestet mit WordPress in Docker.
-              <a href="#stand" class="link">Was schon geht, was noch fehlt</a>
+            <div class="mt-5 flex flex-wrap items-center gap-x-5.5 gap-y-3 text-base">
+              <a href="#einrichtung" class="button">Einrichtung ansehen</a>
+              <a href="#sicherheit" class="link py-1.5">So sind Seiten geschützt</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-baseline gap-x-6 gap-y-1.5 border-t border-default pb-5.5 pt-4.5 text-base xl:gap-x-8.5">
+          <p class="text-muted max-sm:w-full">
+            Arbeitet mit
+          </p>
+          <ul class="contents">
+            <li v-for="name in NAMES" :key="name" class="font-semibold text-highlighted">
+              {{ name }}
+            </li>
+          </ul>
+          <p class="text-muted">
+            und weiteren mit MCP
+          </p>
+          <p class="max-sm:mt-2 max-sm:w-full xl:ml-auto">
+            <a href="#stand" class="link font-medium!">Vorabversion 0.x.y für Linux</a>
+          </p>
+        </div>
+      </UContainer>
+
+      <figure class="band pb-6 pt-8 lg:pb-9 lg:pt-11">
+        <UContainer>
+          <ThemedShot name="seiten" whole alt="Das Fenster von WP-Assistent mit der Tabelle aller Seiten: Umgebung Live oder Test, Zugriff nur lesen oder Änderungen erlaubt, WordPress-Version, Updates, letzte Sicherung und letzter Zugriff mit dem Namen des Agenten." />
+          <figcaption class="mt-4 text-[0.9375rem] text-muted">
+            Die Übersicht aller Seiten, hier mit Beispieldaten.
+          </figcaption>
+        </UContainer>
+      </figure>
+    </section>
+
+    <PageSection
+      id="funktionen"
+      title="Übersicht für dich, Werkzeuge für den Agenten"
+      text="Die Tabelle zeigt für jede Seite Umgebung, Zugriff, WordPress-Version, Updates, letzte Sicherung und welcher Agent zuletzt dort war. Seiten in Docker und gehostete Seiten behandelt WP-Assistent gleich."
+    >
+
+      <div class="mt-10 lg:mt-14">
+        <WorkTable />
+        <p class="mt-4 max-w-[72ch] text-[0.9375rem] text-muted">
+          Vereinfachte Beispiele. Welcher Befehl passt, entscheidet der Agent. Was wirklich gelaufen ist, steht im Protokoll.
+        </p>
+      </div>
+
+      <div class="mt-16 lg:mt-24">
+        <ThemedShot name="seite" whole :height="650" alt="Das Fenster mit einer einzelnen Live-Seite: Eckdaten, der Schalter zwischen „Nur lesen“ und „Änderungen erlaubt“ und der Verlauf. Zu Änderungen gibt es die Schaltfläche „Stand davor“." />
+        <div class="mt-7 grid gap-y-7 lg:grid-cols-[7fr_6fr_7fr]">
+          <div class="max-w-[60ch] lg:pr-15">
+            <h3>Verlauf je Seite</h3>
+            <p class="mt-1.5">
+              Was Agenten auf einer Seite getan haben, mit Zeit, Agent und Befehl.
+            </p>
+          </div>
+          <div class="max-w-[60ch] lg:pr-15">
+            <h3>Stand davor</h3>
+            <p class="mt-1.5">
+              Bei Live-Seiten führt jede Änderung zur Sicherung von unmittelbar davor, solange es sie noch gibt.
+            </p>
+          </div>
+          <div class="max-w-[60ch]">
+            <h3>Protokoll über alle Seiten</h3>
+            <p class="mt-1.5">
+              Jeder Befehl von jedem Agenten, auch was abgelehnt wurde oder fehlgeschlagen ist.
             </p>
           </div>
         </div>
-        <KeyBoard class="mt-10 lg:mt-12" />
+      </div>
+
+      <div class="mt-16 lg:mt-24">
+        <h3 class="mb-4 text-[1.375rem]!">
+          Medien hochladen
+        </h3>
+        <FactRows :rows="MEDIA" />
+      </div>
+    </PageSection>
+
+    <PageSection
+      id="agenten"
+      title="Ein Klick je Agent, dieselben Rechte für alle"
+      ground="muted"
+      text="Die App trägt WP-Assistent als lokalen MCP-Server in deine Agenten ein. Sie starten ihn danach selbst, auch wenn das Fenster zu ist. Was erlaubt ist, hängt an der Seite und nicht am Agenten."
+    >
+
+      <AgentTable class="mt-10 lg:mt-14" />
+
+      <div class="mt-14 grid gap-y-8 lg:mt-20 lg:grid-cols-[13fr_7fr]">
+        <div class="lg:pr-15">
+          <ThemedShot name="agenten" :height="700" alt="Das Fenster mit der Liste der Agenten: oben die auf diesem Rechner gefundenen, verbunden oder nicht verbunden, darunter weitere und der Eintrag zum Kopieren." />
+        </div>
+        <div class="max-w-[60ch] space-y-6">
+          <div v-for="note in AGENT_NOTES" :key="note.title">
+            <h3>{{ note.title }}</h3>
+            <p class="mt-1.5">
+              <RichText :text="note.text" />
+            </p>
+          </div>
+        </div>
+      </div>
+    </PageSection>
+
+    <PageSection
+      id="sicherheit"
+      title="Live-Seiten sind zuerst nur lesbar"
+      ground="band"
+      text="Du ordnest jede Seite als Test oder Live ein und legst den Zugriff fest. Daraus ergibt sich, was ein Agent darf."
+    >
+      <AccessMatrix class="mt-10 lg:mt-14" />
+    </PageSection>
+
+    <section aria-labelledby="schutz-title" class="py-16 lg:py-24">
+      <UContainer>
+        <h2 id="schutz-title" class="text-[1.375rem]! tracking-[-0.01em]!">
+          Wie das durchgesetzt wird
+        </h2>
+        <FactRows class="mt-5" :rows="SAFETY" />
+        <p class="mt-6">
+          Wo dieser Schutz aufhört, steht unter <a href="#grenzen" class="link">Was du vorher wissen solltest</a>.
+        </p>
       </UContainer>
     </section>
 
-    <PageSection id="zweck" title="Was die App macht" paper>
-      <p class="max-w-[62ch] text-xl leading-normal">
-        Claude bekommt Werkzeuge für deine Seiten. Damit führt es dort Befehle mit
-        <a href="https://wp-cli.org" class="link whitespace-nowrap">WP-CLI</a> aus, dem Kommandozeilenprogramm für WordPress. Du tippst
-        keine Befehle, sondern sagst, was du brauchst:
-      </p>
-      <dl class="mt-8 space-y-4">
-        <div v-for="request in REQUESTS" :key="request.area" class="sm:grid sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-6">
-          <dt class="text-muted">
-            {{ request.area }}
-          </dt>
-          <dd class="font-semibold text-highlighted">
-            „{{ request.text }}“
-          </dd>
-        </div>
-      </dl>
-      <h3 class="mt-12 text-2xl font-bold leading-tight">
-        Für wen es gedacht ist
-      </h3>
-      <p class="mt-3 max-w-[62ch]">
-        Für dich, wenn du WordPress-Seiten selbst betreust, per SSH auf sie zugreifen kannst und Claude Desktop oder Claude
-        Code benutzt. Eigene Testseiten in Docker und fertig gehostete Seiten behandelt WP-Assistent mit denselben
-        Werkzeugen.
-      </p>
-    </PageSection>
-
-    <PageSection id="stand" title="Was schon geht, was noch fehlt" text="Versionen mit der Nummer 0.x.y sind Vorabversionen. Nimm sie zuerst für eine Testseite.">
-      <dl class="space-y-7">
-        <div v-for="item in STATUS" :key="item.part" class="gap-6 sm:grid sm:grid-cols-[11rem_minmax(0,1fr)]">
-          <dt class="contents">
-            <span class="flex items-center gap-2.5 text-highlighted sm:col-start-1 sm:h-7">
-              <UIcon :name="item.icon" class="size-5 shrink-0" />{{ item.state }}
-            </span>
-            <span class="text-xl font-bold leading-7 text-highlighted sm:col-start-2">{{ item.part }}</span>
-          </dt>
-          <dd class="max-w-[60ch] sm:col-start-2 sm:-mt-5">
-            {{ item.text }}
-          </dd>
-        </div>
-      </dl>
-    </PageSection>
-
-    <PageSection id="ablauf" title="So läuft es ab" paper>
-      <ol class="grid gap-8 md:grid-cols-3">
-        <li v-for="(step, i) in FLOW" :key="step.title">
-          <span class="number-tag" aria-hidden="true">{{ i + 1 }}</span>
-          <h3 class="mt-4 text-2xl font-bold leading-tight">
-            {{ step.title }}
-          </h3>
-          <p class="mt-2">
-            {{ step.text }}
+    <PageSection
+      id="grenzen"
+      title="Was du vorher wissen solltest"
+      ground="muted"
+      text="Diese Punkte löst WP-Assistent nicht für dich. Geh sie durch, bevor du Seiten von Kunden verbindest."
+    >
+      <ul class="mt-10 grid gap-y-9 lg:mt-14 lg:grid-cols-[7fr_6fr_7fr] lg:gap-y-12">
+        <li v-for="limit in LIMITS" :key="limit.title" class="max-w-[60ch] lg:pr-15 lg:nth-[3n]:pr-0">
+          <h3>{{ limit.title }}</h3>
+          <p class="mt-1.5">
+            <RichText :text="limit.text" />
           </p>
-        </li>
-      </ol>
-      <template #wide>
-        <ThemedShot name="seiten" class="mt-10" alt="Das Fenster mit vier Seiten als Schlüsselanhänger an einem Brett: eine Testseite in Grün, zwei echte Seiten nur zum Lesen in Rot, eine echte Seite mit erlaubten Änderungen in Gelb." />
-        <ConnectionFigure class="mt-8" />
-      </template>
-    </PageSection>
-
-    <PageSection id="anleitung" title="So richtest du es ein" text="Bisher unter Linux. Fang mit einer Testseite an.">
-      <h3 class="text-2xl font-bold leading-tight">
-        Was du brauchst
-      </h3>
-      <ul class="mt-3 max-w-[66ch] list-disc space-y-2 pl-5">
-        <li v-for="need in NEEDS" :key="need">
-          <RichText :text="need" />
         </li>
       </ul>
-
-      <ol class="mt-14 space-y-14">
-        <InstallStep :number="1" title="App besorgen">
-          <p>
-            Einen Download gibt es hier noch nicht. Vorabversionen erscheinen im
-            <a :href="REPO" class="link">Repository</a>. Dort steht auch, wie du die App aus dem Quelltext baust.
-          </p>
-        </InstallStep>
-
-        <InstallStep :number="2" title="Seite verbinden">
-          <p>
-            Gib den SSH-Zugang an. Die App zeigt den Fingerabdruck des Servers. Vergleiche ihn mit der Angabe deines Hosters,
-            bevor du ihn bestätigst. Zum Schluss sagst du, ob es eine Testseite oder eine echte Seite ist.
-          </p>
-          <ThemedShot name="verbinden" alt="Das Fenster beim Verbinden: ein Formular für Name, SSH-Server, Port, Benutzer und Passwort, darunter die Schritte „Server bestätigen“ und „WordPress“." />
-        </InstallStep>
-
-        <InstallStep :number="3" title="Ordner für Bilder freigeben">
-          <p>Unter „Medien“ wählst du einen Ordner aus. Nur von dort kann Claude Dateien hochladen.</p>
-        </InstallStep>
-
-        <InstallStep :number="4" title="Claude verbinden">
-          <p>
-            Klick unter „Claude verbinden“ bei Claude Desktop oder Claude Code auf „Verbinden“. Starte Claude Desktop danach
-            neu.
-          </p>
-        </InstallStep>
-
-        <InstallStep :number="5" title="Den ersten Auftrag geben">
-          <p>Zum Beispiel:</p>
-          <p class="text-xl font-semibold leading-snug text-highlighted">
-            „Leg auf der Testseite eine Seite ‚Über uns‘ an und nimm das Teamfoto als Beitragsbild.“
-          </p>
-        </InstallStep>
-      </ol>
-
-      <h3 class="mt-14 text-2xl font-bold leading-tight">
-        Lieber mit Befehlen?
-      </h3>
-      <p class="mt-3 max-w-[62ch]">
-        <RichText text="Alles geht auch ohne Fenster, zum Beispiel auf einem Server. Ohne `--live` oder `--test` fragt das Programm, was für eine Seite es ist." />
-      </p>
-      <CodeBlock class="mt-4" :code="COMMANDS" />
     </PageSection>
 
-    <PageSection id="medien" title="Bilder, Videos und andere Dateien" paper>
-      <div class="grid gap-10 md:grid-cols-2">
-        <div>
-          <h3 class="flex items-center gap-3 text-2xl font-bold leading-tight">
-            <UIcon name="i-lucide-folder-check" class="size-6 shrink-0" />Von deinem Rechner
-          </h3>
-          <p class="mt-3">
-            Claude kann nur Dateien aus Ordnern hochladen, die du freigibst. Versteckte Dateien bleiben außen vor.
-          </p>
-          <p class="mt-3">
-            Ein Bild, das du nur in den Chat ziehst, kommt bei WP-Assistent nicht an. Leg es in einen freigegebenen Ordner.
-          </p>
+    <PageSection
+      id="einrichtung"
+      title="Einrichtung"
+      text="Bisher unter Linux. Fang mit einer Test-Seite an."
+    >
+
+      <div class="mt-10 grid gap-y-12 lg:mt-14 lg:grid-cols-[7fr_13fr]">
+        <div class="self-start lg:sticky lg:top-[calc(var(--ui-header-height)+2rem)] lg:pr-15">
+          <h3>Voraussetzungen</h3>
+          <ul class="mt-3 max-w-[60ch] divide-y divide-default border-y border-default text-base">
+            <li v-for="need in NEEDS" :key="need" class="py-3">
+              <RichText :text="need" />
+            </li>
+          </ul>
         </div>
-        <div>
-          <h3 class="flex items-center gap-3 text-2xl font-bold leading-tight">
-            <UIcon name="i-lucide-link" class="size-6 shrink-0" />Von anderen Diensten
-          </h3>
-          <p class="mt-3">
-            Entsteht ein Bild oder Video bei einem Dienst wie Higgsfield, gibt Claude den Link weiter. Dein Rechner lädt die
-            Datei und bringt sie in die Mediathek.
-          </p>
-          <p class="mt-3">
-            Erlaubt sind nur https-Links, keine Adressen in deinem eigenen Netz. Den Dienst selbst verbindest du direkt in
-            Claude.
-          </p>
-        </div>
+
+        <ol class="steps">
+          <li>
+            <h3>App besorgen</h3>
+            <p>
+              Einen Download gibt es hier noch nicht. Vorabversionen erscheinen im <a :href="REPO" class="link">Repository</a>.
+              Dort steht auch, wie du die App aus dem Quelltext baust.
+            </p>
+          </li>
+          <li>
+            <h3>Seite verbinden</h3>
+            <p>
+              <RichText text="Gib den SSH-Zugang an und vergleiche den Fingerabdruck des Servers mit der Angabe deines Hosters, bevor du ihn bestätigst. WordPress und WP-CLI sucht die App selbst. Zum Schluss ordnest du die Seite als Test oder Live ein." />
+            </p>
+            <ThemedShot class="mt-6" name="verbinden" :height="640" alt="Das Fenster beim Verbinden einer Seite: Name, SSH-Server, Benutzer, Port und Anmeldung, danach die Schritte „Server bestätigen“ und „WordPress“." />
+          </li>
+          <li>
+            <h3>Ordner freigeben</h3>
+            <p>Unter „Medien“ wählst du die Ordner, aus denen Agenten Dateien hochladen dürfen.</p>
+          </li>
+          <li>
+            <h3>Agent verbinden</h3>
+            <p>
+              Klick unter „Agenten“ auf „Verbinden“. Läuft der Agent gerade, starte ihn neu, damit er den Eintrag liest.
+            </p>
+          </li>
+          <li>
+            <h3>Ersten Auftrag geben</h3>
+            <p>
+              <RichText text="Zum Beispiel: „Welche Plugins haben auf der Test-Seite Updates? Aktualisiere sie und sag mir, was sich geändert hat.“" />
+            </p>
+          </li>
+        </ol>
       </div>
-      <h3 class="mt-12 text-2xl font-bold leading-tight">
-        Diese Dateien gehen
-      </h3>
-      <dl class="mt-3 space-y-2">
-        <div v-for="format in FORMATS" :key="format.kind" class="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-4 sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-6">
-          <dt class="text-muted">
-            {{ format.kind }}
+
+      <div class="mt-16 grid gap-y-5 lg:mt-24 lg:grid-cols-[7fr_13fr]">
+        <div class="max-w-[60ch] lg:pr-15">
+          <h3>Ohne Fenster</h3>
+          <p class="mt-1.5">
+            <RichText text="Alles geht auch auf der Befehlszeile, mit denselben Einstellungen. Ohne `--live` oder `--test` fragt das Programm nach der Umgebung." />
+          </p>
+        </div>
+        <CodeBlock :code="COMMANDS" />
+      </div>
+    </PageSection>
+
+    <PageSection
+      id="stand"
+      title="Stand des Projekts"
+      class="border-t border-default"
+      text="WP-Assistent steht am Anfang. Versionen mit der Nummer 0.x.y sind Vorabversionen."
+    >
+      <dl class="mt-10 border-t border-accented">
+        <div v-for="item in STATUS" :key="item.part" class="grid gap-y-0.5 border-b border-default py-3.5 lg:grid-cols-[7fr_6fr_7fr]">
+          <dt class="font-semibold text-highlighted lg:pr-15">
+            {{ item.part }}
           </dt>
-          <dd>{{ format.types }}</dd>
+          <dd>{{ item.state }}</dd>
+          <dd class="max-w-[60ch] text-muted">
+            {{ item.text }}
+          </dd>
         </div>
       </dl>
-      <p class="mt-4 max-w-[62ch]">
-        Höchstens 200 MB pro Datei. SVG lehnt WordPress von sich aus ab. Auf Wunsch bekommt die Datei Titel, Alt-Text und
-        Bildunterschrift oder wird zum Beitragsbild.
-      </p>
-    </PageSection>
-
-    <PageSection id="sicherheit" title="Was deine Seiten schützt">
-      <ul class="space-y-10">
-        <li v-for="item in SAFETY" :key="item.title">
-          <h3 class="text-2xl font-bold leading-tight">
-            {{ item.title }}
-          </h3>
-          <p class="mt-2 max-w-[62ch]">
-            {{ item.text }}
-          </p>
-        </li>
-      </ul>
-    </PageSection>
-
-    <PageSection id="grenzen" title="Was du vorher wissen solltest" paper>
-      <ul class="space-y-8">
-        <li v-for="item in LIMITS" :key="item.title">
-          <h3 class="text-2xl font-bold leading-tight">
-            {{ item.title }}
-          </h3>
-          <p class="mt-2 max-w-[62ch]">
-            <RichText :text="item.text" />
-          </p>
-        </li>
-      </ul>
     </PageSection>
   </div>
 </template>
+
+<style scoped>
+/* The order matters here, so the steps are numbered. */
+.steps {
+  counter-reset: step;
+}
+
+.steps > li {
+  counter-increment: step;
+  position: relative;
+  padding: 0 0 2.25rem 3rem;
+}
+
+.steps > li:last-child {
+  padding-bottom: 0;
+}
+
+.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  color: var(--link);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.steps p {
+  max-width: 68ch;
+  margin-top: 0.375rem;
+}
+</style>
