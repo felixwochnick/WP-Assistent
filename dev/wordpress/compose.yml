@@ -1,0 +1,46 @@
+# WordPress with SSH for the tests: everything listens on 127.0.0.1 only and is thrown away by `instance.mjs down`.
+#   site         like a hosting package: SSH login (key or password) on the machine that holds WordPress and WP-CLI
+#   docker-host  like an own server: SSH login (key only, login shell fish), WordPress runs in a container next to it
+name: wp-assistant-dev
+
+services:
+  db:
+    image: mariadb:lts
+    environment:
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: wordpress
+      MARIADB_RANDOM_ROOT_PASSWORD: "1"
+    tmpfs: [/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 1s
+      timeout: 3s
+      retries: 90
+
+  site:
+    build: ./site
+    container_name: wp-assistant-dev-site
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - "127.0.0.1:${WPA_HTTP_PORT:-8089}:80"
+      - "127.0.0.1:${WPA_SSH_PORT:-2289}:22"
+    environment:
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: wordpress
+      WPA_PASSWORD: ${WPA_PASSWORD:?}
+      WPA_PUBLIC_KEY: ${WPA_PUBLIC_KEY:?}
+
+  docker-host:
+    build: ./docker-host
+    container_name: wp-assistant-dev-host
+    ports:
+      - "127.0.0.1:${WPA_HOST_SSH_PORT:-2290}:22"
+    environment:
+      WPA_PUBLIC_KEY: ${WPA_PUBLIC_KEY:?}
+    volumes:
+      # Needed for a real `docker exec`. Whoever logs in here controls Docker on this machine: key only, 127.0.0.1 only.
+      - /var/run/docker.sock:/var/run/docker.sock
