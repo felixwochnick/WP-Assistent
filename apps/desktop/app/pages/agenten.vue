@@ -106,7 +106,7 @@ const FIRST = 'Welche WordPress-Seiten kennst du, und für welche Plugins gibt e
       <div class="space-y-2">
         <div v-if="found.some(c => c.id === 'codex')" class="hint">
           <UIcon name="i-lucide-info" class="size-4.25" />
-          <p>In ChatGPT funktioniert die Verbindung unter „Work“ und in Codex. Im einfachen Chat zeigt ChatGPT lokale Werkzeuge bisher nicht an.</p>
+          <p>In ChatGPT funktioniert die Verbindung nach bisherigen Berichten nur unter „Work“ und in Codex, nicht im normalen Chat.</p>
         </div>
         <div class="hint">
           <UIcon name="i-lucide-shield-alert" class="size-4.25" />
