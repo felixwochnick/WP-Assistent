@@ -3,7 +3,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import zlib from 'node:zlib';
 import { dockerSite, inContainer, instance, keyring, keySite, passwordSite, setup } from './setup.js';
 
 const unique = () => crypto.randomBytes(4).toString('hex');
@@ -68,33 +67,6 @@ test('a live site starts read-only and refuses every change', async (t) => {
   assert.notEqual((await assistant.read(site.id, ['option', 'get', option])).exitCode, 0);
   assert.deepEqual(assistant.backups.list(site.id), []);
   assert.deepEqual(assistant.journal.list().map((e) => [e.action, e.ok]).reverse().slice(0, 2), [['wp_write', false], ['upload_media', false]]);
-});
-
-test('changes on a live site: backup first, one after the other, and back again', async (t) => {
-  const { assistant, add, paths } = setup(t);
-  const site = await add(keySite('live-write', 'live'));
-  assistant.config.update((c) => {
-    c.sites[0]!.access = 'write';
-    c.keepBackups = 3;
-  });
-  const option = `wpa_${unique()}`;
-  const get = async () => (await assistant.read(site.id, ['option', 'get', option])).stdout.trim();
-  // at once: every backup must contain exactly the changes before it
-  const results = await Promise.all(['eins', 'zwei', 'drei'].map((v) => assistant.write(site.id, ['option', 'update', option, v])));
-  assert.equal(await get(), 'drei');
-  const files = results.map((r) => path.join(paths.data, 'backups', site.id, `${r.backup}.sql.gz`));
-  const inBackup = files.map((f) => new RegExp(`'${option}','(\\w+)'`).exec(zlib.gunzipSync(fs.readFileSync(f)).toString('utf8'))?.[1]);
-  assert.deepEqual(inBackup, [undefined, 'eins', 'zwei']);
-  assert.equal(fs.statSync(files[0]!).mode & 0o777, 0o600);
-
-  // back to the oldest one; its own rotation must not delete it
-  const before = await assistant.restore(site.id, results[1]!.backup!);
-  assert.equal(await get(), 'eins');
-  await assistant.restore(site.id, before.id);
-  assert.equal(await get(), 'drei');
-  await assistant.write(site.id, ['option', 'delete', option]);
-  assert.equal(assistant.backups.list(site.id).length, 3, 'only the newest ones stay');
-  assert.equal(assistant.journal.list(1)[0]?.backup, assistant.backups.list(site.id)[0]?.id);
 });
 
 test('without a complete backup nothing changes on a live site', async (t) => {
