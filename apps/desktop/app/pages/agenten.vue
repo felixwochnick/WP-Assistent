@@ -80,8 +80,8 @@ const FIRST = 'Welche WordPress-Seiten kennst du, und für welche Plugins gibt e
         </h2>
         <ul class="rows">
           <li v-if="others.length" class="flex min-h-10.5 flex-wrap items-center gap-x-4 gap-y-1 py-1.75">
-            <span class="min-w-0 basis-60 font-semibold text-highlighted">{{ others.map(c => c.name).join(', ') }}</span>
-            <span class="min-w-0 flex-1 basis-52 text-muted">Auf diesem Rechner nicht gefunden</span>
+            <span class="min-w-0 basis-60 font-semibold text-highlighted">Hier nicht gefunden</span>
+            <span class="min-w-0 flex-1 basis-52 text-muted">{{ others.map(c => c.name).join(', ') }}</span>
           </li>
           <li class="flex min-h-10.5 flex-wrap items-center gap-x-4 gap-y-1.5 py-1.75">
             <span class="min-w-0 basis-60 font-semibold text-highlighted">Anderer Agent mit MCP</span>
