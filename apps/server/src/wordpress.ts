@@ -96,6 +96,7 @@ export class WordPress {
 
   /** The installed plugins and themes. */
   async extensions(site: Site): Promise<{ plugins: Extension[]; themes: Extension[] }> {
+    await this.checkShell(site); // one login for both lists, also when it is refused
     const list = async (type: 'plugin' | 'theme'): Promise<Extension[]> => {
       const text = await this.value(site, [type, 'list', '--fields=name,title,version,status,update,update_version', '--format=json']);
       let rows: Record<string, string>[];

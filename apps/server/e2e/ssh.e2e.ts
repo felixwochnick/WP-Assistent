@@ -98,7 +98,7 @@ test('one wrong password is one failed login at the server, a missing one is non
     const site = passwordSite(user);
     Object.assign(site.ssh, { port, user });
     await add(site);
-    const failed = () => inContainer('sh', '-c', 'cat /var/log/sshd-*.log').split('\n').filter((l) => l.startsWith('Failed ') && l.includes(` ${user} `)).length;
+    const failed = () => Number(inContainer('sh', '-c', `cat /var/log/sshd-*.log | grep -c "^Failed .* ${user} " || true`));
     await assert.rejects(assistant.ssh.exec(site, ['true'], T), /kein Passwort/);
     assert.equal(failed(), 0, `port ${port}`);
     await keyring.set(site.id, 'falsch');
@@ -120,6 +120,30 @@ test('commands of one site share a connection', async (t) => {
   const site = await add(keySite('shared'));
   const port = async () => (await assistant.ssh.exec(site, ['sh', '-c', 'echo $SSH_CLIENT'], T)).stdout.toString();
   assert.equal(await port(), await port());
+});
+
+test('a connection that ends without a word is no result of the command', async (t) => {
+  const { assistant, add } = setup(t);
+  const site = await add(keySite('dropped'));
+  const drop = () => assistant.ssh.exec(site, ['sh', '-c', 'kill -9 $PPID; sleep 1'], T);
+  await assert.rejects(drop(), problem('lost'), 'the first command, which opens the connection');
+  assert.equal((await assistant.ssh.exec(site, ['true'], T)).code, 0);
+  await assert.rejects(drop(), problem('lost'), 'a command that shares it');
+  const php = await assistant.ssh.exec(site, ['php', '-r', 'missing();'], T);
+  assert.deepEqual([php.code, /undefined function/.test(php.stderr)], [255, true], 'PHP ends with the same code when it fails');
+});
+
+test('closing the connection of one site does not break off what runs on another one', async (t) => {
+  const { assistant, add } = setup(t);
+  // the same server and user, so both use one connection
+  const [busy, other] = [await add(keySite('busy')), await add(keySite('other'))];
+  const client = async () => (await assistant.ssh.exec(busy, ['sh', '-c', 'echo $SSH_CLIENT'], T)).stdout.toString();
+  const before = await client();
+  const running = assistant.ssh.exec(busy, ['sh', '-c', 'sleep 2; echo "$SSH_CLIENT"'], T);
+  await new Promise((r) => setTimeout(r, 700));
+  await assistant.ssh.close(other);
+  assert.equal((await running).stdout.toString(), before);
+  assert.notEqual(await client(), before, 'the next command logs in again');
 });
 
 test('the shell of the server passes special characters on (bash and fish)', async (t) => {

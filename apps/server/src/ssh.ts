@@ -146,9 +146,11 @@ export class Ssh {
     } finally {
       fs.rmSync(ticket, { force: true });
     }
-    // 255 is ssh's own code for problems, but PHP uses it as well: only ssh's messages count. No code at all: the helper
-    // had no answer (any more) and stopped ssh.
-    const problem = r.code === 255 ? problemIn(r.stderr) : r.code === null && !r.timedOut && /^wp-assistant: /m.test(r.stderr) ? 'login' : null;
+    // 255 is ssh's own code for problems, but PHP uses it as well: ssh's messages count, or that there is no word at all
+    // (the server has dropped the connection; PHP says what went wrong). No code: the helper had no answer (any more) and
+    // stopped ssh.
+    const silent = !r.stderr.trim() && !r.stdout.length;
+    const problem = r.code === 255 ? problemIn(r.stderr) ?? (silent ? 'lost' : null) : r.code === null && !r.timedOut && /^wp-assistant: /m.test(r.stderr) ? 'login' : null;
     if (problem) throw new SshError(problem, explain(problem, login, r.stderr));
     return r;
   }
@@ -194,9 +196,12 @@ export class Ssh {
     fs.writeFileSync(this.knownHosts, `${[...kept, ...key.lines.split('\n').filter(Boolean)].join('\n')}\n`, { mode: 0o600 });
   }
 
-  /** Ends the shared connection, e.g. after the password was changed or the site was removed. */
+  /**
+   * The next command logs in again, e.g. after the password was changed or the site was removed. Commands that are running
+   * finish first ("stop", not "exit"): other sites and programs with the same server and user share the connection.
+   */
   async close(login: Login): Promise<void> {
-    await run('ssh', ['-O', 'exit', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 }).catch(() => {});
+    await run('ssh', ['-O', 'stop', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 }).catch(() => {});
   }
 }
 
