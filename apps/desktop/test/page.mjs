@@ -43,8 +43,8 @@ export async function openWindow() {
       if (problems.length) throw new Error(problems.splice(0).join('\n'));
     },
     /** invoke(command, args): answers instead of the Rust side of the app; without it the simulated backend does */
-    async page({ scenario = 'ready', route = '/', width = 1040, height = 740, dark = false, invoke } = {}) {
-      const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce' });
+    async page({ scenario = 'ready', route = '/', width = 1040, height = 740, scale = 1, dark = false, invoke } = {}) {
+      const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: dark ? 'dark' : 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce' });
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
       const where = () => `${scenario} ${new URL(page.url()).hash || route} ${width}${dark ? ' dark' : ''}`;

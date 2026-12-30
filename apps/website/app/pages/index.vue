@@ -8,15 +8,14 @@ const REQUESTS = [
 ]
 
 const STATUS = [
-  { part: 'Dienst und Befehlszeile für Linux', state: 'Vorhanden', icon: 'i-lucide-check', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
-  { part: 'App mit Fenster', state: 'In Arbeit', icon: 'i-lucide-hammer', text: 'Seiten verbinden, Ordner freigeben, Claude anschließen und das Protokoll ansehen, ohne Befehle zu tippen.' },
+  { part: 'App und Befehlszeile für Linux', state: 'Vorhanden', icon: 'i-lucide-check', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
   { part: 'Seiten bei einem Hoster', state: 'Nicht getestet', icon: 'i-lucide-circle-help', text: 'Eine Prüfung mit einer Seite bei IONOS ist geplant.' },
   { part: 'macOS auf Apple Silicon', state: 'Geplant', icon: 'i-lucide-calendar', text: 'Kommt nach Linux.' }
 ]
 
 const FLOW = [
-  { title: 'Seite verbinden', text: 'Du gibst den SSH-Zugang an, mit Schlüssel oder Passwort, und bestätigst den Fingerabdruck des Servers. WordPress und WP-CLI sucht das Programm selbst.' },
-  { title: 'Claude verbinden', text: 'Claude Desktop oder Claude Code bekommt einen Eintrag für WP-Assistent und startet ihn danach von selbst.' },
+  { title: 'Seite verbinden', text: 'Du gibst den SSH-Zugang an, mit Schlüssel oder Passwort, und bestätigst den Fingerabdruck des Servers. WordPress und WP-CLI sucht die App selbst.' },
+  { title: 'Claude verbinden', text: 'Ein Klick trägt WP-Assistent in Claude Desktop oder Claude Code ein. Claude startet ihn danach von selbst.' },
   { title: 'Auf Zuruf arbeiten', text: 'Du schreibst, was du brauchst. Claude sieht sich die Seite an und ändert sie, wenn du Änderungen erlaubt hast.' }
 ]
 
@@ -26,6 +25,11 @@ const NEEDS = [
   'Claude Desktop oder Claude Code.'
 ]
 
+const COMMANDS = `wp-assistant site add "Meine Seite" --host ssh.example.org --user web123 --password --live
+wp-assistant folder add ~/Bilder/Webseite
+wp-assistant mcp-config
+wp-assistant help`
+
 const FORMATS = [
   { kind: 'Bilder', types: 'JPEG, PNG, GIF, WebP, AVIF' },
   { kind: 'Videos', types: 'MP4, MOV, WebM' },
@@ -34,11 +38,11 @@ const FORMATS = [
 ]
 
 const SAFETY = [
-  { title: 'Echte Seiten sind zuerst nur lesbar', text: 'Claude kann sie ansehen, aber nicht ändern, bis du es erlaubst. WP-Assistent gibt Claude kein Werkzeug, um das selbst umzustellen. Änderungen erlaubst du mit:', command: 'wp-assistant site access meine-seite write' },
-  { title: 'Vor jeder Änderung eine Sicherung', text: 'Auf echten Seiten wird vorher die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert nichts. Die letzten zehn Sicherungen bleiben, und du kannst sie zurückspielen. Du siehst sie mit:', command: 'wp-assistant backup list meine-seite' },
-  { title: 'Alles steht im Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Ergebnis und zugehöriger Sicherung. Du liest es mit:', command: 'wp-assistant log' },
+  { title: 'Echte Seiten sind zuerst nur lesbar', text: 'Claude kann sie ansehen, aber nicht ändern, bis du es erlaubst. WP-Assistent gibt Claude kein Werkzeug, um das selbst umzustellen.' },
+  { title: 'Vor jeder Änderung eine Sicherung', text: 'Auf echten Seiten wird vorher die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert nichts. Die letzten zehn Sicherungen bleiben, und du kannst sie in der App zurückspielen.' },
+  { title: 'Alles steht im Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Ergebnis und zugehöriger Sicherung, auch was abgelehnt wurde.' },
   { title: 'Das Passwort bleibt im Schlüsselbund', text: 'Du gibst es einmal ein. Es liegt nur im Schlüsselbund deines Systems. Claude, das Protokoll und die Konfiguration sehen es nie.' },
-  { title: 'Kein unbekannter Server', text: 'Das Programm zeigt den Fingerabdruck des Servers, und du bestätigst ihn. Ändert er sich später, bricht die Verbindung ab.' }
+  { title: 'Kein unbekannter Server', text: 'Die App zeigt den Fingerabdruck des Servers, und du bestätigst ihn. Ändert er sich später, bricht die Verbindung ab.' }
 ]
 
 const LIMITS = [
@@ -65,7 +69,7 @@ const LIMITS = [
               Einstellungen, Benutzer, Inhalte und Medien.
             </p>
             <p class="text-muted">
-              Das Projekt steht am Anfang. Es gibt eine Befehlszeile für Linux, das Fenster dazu ist in Arbeit.
+              Das Projekt steht am Anfang. Es gibt eine Vorabversion für Linux, getestet mit WordPress in Docker.
               <a href="#stand" class="link">Was schon geht, was noch fehlt</a>
             </p>
           </div>
@@ -74,7 +78,7 @@ const LIMITS = [
       </UContainer>
     </section>
 
-    <PageSection id="zweck" title="Was das Programm macht" paper>
+    <PageSection id="zweck" title="Was die App macht" paper>
       <p class="max-w-[62ch] text-xl leading-normal">
         Claude bekommt Werkzeuge für deine Seiten. Damit führt es dort Befehle mit
         <a href="https://wp-cli.org" class="link whitespace-nowrap">WP-CLI</a> aus, dem Kommandozeilenprogramm für WordPress. Du tippst
@@ -129,11 +133,12 @@ const LIMITS = [
         </li>
       </ol>
       <template #wide>
-        <ConnectionFigure class="mt-4" />
+        <ThemedShot name="seiten" class="mt-10" alt="Das Fenster mit vier Seiten als Schlüsselanhänger an einem Brett: eine Testseite in Grün, zwei echte Seiten nur zum Lesen in Rot, eine echte Seite mit erlaubten Änderungen in Gelb." />
+        <ConnectionFigure class="mt-8" />
       </template>
     </PageSection>
 
-    <PageSection id="anleitung" title="Heute einrichten" text="Im Moment geht das über die Befehlszeile unter Linux. Fang mit einer Testseite an.">
+    <PageSection id="anleitung" title="So richtest du es ein" text="Bisher unter Linux. Fang mit einer Testseite an.">
       <h3 class="text-2xl font-bold leading-tight">
         Was du brauchst
       </h3>
@@ -144,43 +149,30 @@ const LIMITS = [
       </ul>
 
       <ol class="mt-14 space-y-14">
-        <InstallStep :number="1" title="Programm bauen">
+        <InstallStep :number="1" title="App besorgen">
           <p>
-            Vorabversionen erscheinen im <a :href="REPO" class="link">Repository</a>. Aus dem Quelltext baust du das
-            Programm mit Git, pnpm und einem offiziellen Node 24 von nodejs.org. Das Node aus Arch oder Homebrew lehnt das
-            Build-Skript ab.
+            Einen Download gibt es hier noch nicht. Vorabversionen erscheinen im
+            <a :href="REPO" class="link">Repository</a>. Dort steht auch, wie du die App aus dem Quelltext baust.
           </p>
-          <CodeBlock :code="`git clone ${REPO}.git\ncd WP-Assistent\npnpm install\npnpm build:companion`" />
-          <p>
-            Leg das Ergebnis an einen festen Ort, zum Beispiel nach <code class="text-[0.88em]">~/.local/bin</code>:
-          </p>
-          <CodeBlock code="install -D dist/companion/wp-assistant ~/.local/bin/wp-assistant" />
         </InstallStep>
 
         <InstallStep :number="2" title="Seite verbinden">
-          <p>Eine Testseite in einem Container, Anmeldung mit SSH-Schlüssel:</p>
-          <CodeBlock code="wp-assistant site add &quot;Testseite&quot; --host mein-server --user admin --container wordpress --test" />
           <p>
-            Eine echte Seite, Anmeldung mit Passwort. Durch <code class="text-[0.88em]">--live</code> steht sie zuerst auf
-            „Nur lesen“. Gibst du weder <code class="text-[0.88em]">--live</code> noch <code class="text-[0.88em]">--test</code>
-            an, fragt das Programm nach.
+            Gib den SSH-Zugang an. Die App zeigt den Fingerabdruck des Servers. Vergleiche ihn mit der Angabe deines Hosters,
+            bevor du ihn bestätigst. Zum Schluss sagst du, ob es eine Testseite oder eine echte Seite ist.
           </p>
-          <CodeBlock code="wp-assistant site add &quot;Meine Seite&quot; --host ssh.example.org --user web123 --password --live" />
-          <p>Das Programm zeigt den Fingerabdruck des Servers. Vergleiche ihn mit der Angabe deines Hosters, bevor du ihn bestätigst.</p>
+          <ThemedShot name="verbinden" alt="Das Fenster beim Verbinden: ein Formular für Name, SSH-Server, Port, Benutzer und Passwort, darunter die Schritte „Server bestätigen“ und „WordPress“." />
         </InstallStep>
 
         <InstallStep :number="3" title="Ordner für Bilder freigeben">
-          <CodeBlock code="wp-assistant folder add ~/Bilder/Webseite" />
+          <p>Unter „Medien“ wählst du einen Ordner aus. Nur von dort kann Claude Dateien hochladen.</p>
         </InstallStep>
 
         <InstallStep :number="4" title="Claude verbinden">
-          <p>Claude Code:</p>
-          <CodeBlock code="claude mcp add --scope user wp-assistant -- &quot;$(command -v wp-assistant)&quot; mcp-stdio" />
           <p>
-            Claude Desktop: Übernimm die Ausgabe dieses Befehls in <code class="text-[0.88em] [overflow-wrap:anywhere]">claude_desktop_config.json</code>
-            und starte Claude neu.
+            Klick unter „Claude verbinden“ bei Claude Desktop oder Claude Code auf „Verbinden“. Starte Claude Desktop danach
+            neu.
           </p>
-          <CodeBlock code="wp-assistant mcp-config" />
         </InstallStep>
 
         <InstallStep :number="5" title="Den ersten Auftrag geben">
@@ -190,6 +182,14 @@ const LIMITS = [
           </p>
         </InstallStep>
       </ol>
+
+      <h3 class="mt-14 text-2xl font-bold leading-tight">
+        Lieber mit Befehlen?
+      </h3>
+      <p class="mt-3 max-w-[62ch]">
+        <RichText text="Alles geht auch ohne Fenster, zum Beispiel auf einem Server. Ohne `--live` oder `--test` fragt das Programm, was für eine Seite es ist." />
+      </p>
+      <CodeBlock class="mt-4" :code="COMMANDS" />
     </PageSection>
 
     <PageSection id="medien" title="Bilder, Videos und andere Dateien" paper>
@@ -245,7 +245,6 @@ const LIMITS = [
           <p class="mt-2 max-w-[62ch]">
             {{ item.text }}
           </p>
-          <CodeBlock v-if="item.command" :code="item.command" class="mt-4" />
         </li>
       </ul>
     </PageSection>

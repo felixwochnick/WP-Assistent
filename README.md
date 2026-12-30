@@ -6,6 +6,11 @@ läuft auf deinem Rechner und arbeitet per SSH mit WP-CLI. Auf der Seite braucht
 > **Vorabversion.** Alle Versionen `0.x.y` sind Pre-Releases. Bisher gibt es sie für Linux. Getestet ist sie mit WordPress
 > in Docker, noch nicht bei einem Hoster. Nimm sie zuerst für eine Testseite.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/website/public/fenster/seiten-dark.webp">
+  <img src="apps/website/public/fenster/seiten-light.webp" alt="Das Fenster mit vier Seiten als Schlüsselanhänger an einem Brett: Testseite, zwei echte Seiten nur zum Lesen, eine echte Seite mit erlaubten Änderungen" width="720">
+</picture>
+
 ## Was du brauchst
 
 - Linux mit `ssh` und für Passwörter einen Schlüsselbund (GNOME, KDE) mit `secret-tool`
