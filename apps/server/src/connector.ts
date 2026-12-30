@@ -48,7 +48,7 @@ export class Connector {
     const { config, backups, journal } = this.assistant;
     const sites = new Set(config.read().sites.map((s) => s.id));
     // Backups of a removed site must never be put back on another one, and its history belongs to it alone.
-    const taken = (id: string) => sites.has(id) || backups.list(id).length > 0 || journal.list(1, id).length > 0;
+    const taken = (id: string) => sites.has(id) || backups.list(id).length > 0 || journal.list(1, { site: id }).length > 0;
     let id = base;
     for (let i = 2; taken(id); i++) id = `${base}-${i}`;
     return id;

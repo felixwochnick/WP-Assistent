@@ -48,8 +48,8 @@ export interface UploadResult {
 }
 
 export interface Overview {
-  /** The newest backup of every site, and when an agent used it last. */
-  sites: Record<string, { backup?: string; last?: { time: string; agent?: string } }>;
+  /** The newest backup of every site, when an agent used it last, and when it was changed last. */
+  sites: Record<string, { backup?: string; last?: { time: string; agent?: string }; change?: string }>;
   /** The latest entries of the log. */
   recent: JournalEntry[];
 }
@@ -100,8 +100,10 @@ export class Assistant {
     const sites: Overview['sites'] = {};
     for (const { id } of this.config.read().sites) {
       const backup = this.backups.list(id)[0]?.createdAt;
-      const last = log.find((e) => e.site === id && e.action !== 'restore'); // that is done by a person
-      sites[id] = { ...(backup ? { backup } : {}), ...(last ? { last: { time: last.time, ...(last.agent ? { agent: last.agent } : {}) } } : {}) };
+      const last = log.find((e) => e.site === id && !e.refused && e.action !== 'restore'); // that is done by a person
+      // With a backup it may have changed something before it failed.
+      const change = log.find((e) => e.site === id && e.action !== 'wp_read' && (e.ok || e.backup))?.time;
+      sites[id] = { ...(backup ? { backup } : {}), ...(last ? { last: { time: last.time, ...(last.agent ? { agent: last.agent } : {}) } } : {}), ...(change ? { change } : {}) };
     }
     return { sites, recent: log.slice(0, 5) };
   }
@@ -231,8 +233,8 @@ export class Assistant {
       });
     try {
       const value = await run(note);
-      const failed = 'exitCode' in value && value.exitCode !== 0;
-      add(!failed, failed ? (value as unknown as CommandResult).stderr.trim().split('\n').at(-1) || 'exit code ≠ 0' : undefined);
+      const error = 'exitCode' in value ? failureOf(args, value as unknown as CommandResult) : undefined;
+      add(!error, error);
       return value;
     } catch (err) {
       add(false, germanOf(err), err instanceof RefusedError); // the person reads the log
@@ -244,6 +246,14 @@ export class Assistant {
 function writable(site: Site): Site {
   if (site.access !== 'write') throw new RefusedError(`"${site.name}" is read-only. Only the user can allow changes, in WP-Assistent. Do not look for another way.`, 'Diese Seite steht auf „Nur lesen“.');
   return site;
+}
+
+/** Why a command failed, for the log; undefined when it did not. */
+function failureOf(args: readonly string[], r: CommandResult): string | undefined {
+  if (r.timedOut) return 'Keine Antwort innerhalb der Zeit. Auf dem Server kann der Befehl noch laufen.';
+  // "plugin is-installed x" and the like answer "no" that way
+  if (r.exitCode === 0 || (r.exitCode === 1 && !r.stderr && args.slice(1, 3).some((a) => a.startsWith('is-')))) return undefined;
+  return r.stderr.split('\n').at(-1) || `Beendet mit Code ${r.exitCode}, ohne Meldung`;
 }
 
 function result(r: RunResult): CommandResult {

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // Renders `code` in a text as an element, never as HTML, and keeps names with a hyphen on one line.
 const props = defineProps<{ text: string }>()
-const parts = computed(() => props.text.split(/(`[^`]+`|WP-Assistent|WP-CLI|Test-Seiten?|Live-Seiten?)/).filter(Boolean).map((text, i) => ({
+const parts = computed(() => props.text.split(/(`[^`]+`|WP-Assistent|WP-CLI|Live-Seiten?)/).filter(Boolean).map((text, i) => ({
   id: i,
   text: text.replaceAll('`', ''),
   code: text.startsWith('`'),
-  name: /^(WP|Test|Live)-\w+$/.test(text)
+  name: /^(WP|Live)-\w+$/.test(text)
 })))
 </script>
 

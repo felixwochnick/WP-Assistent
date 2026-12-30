@@ -5,14 +5,14 @@ import type { ActionOutput } from '../../../../server/src/api'
 
 const route = useRoute()
 const router = useRouter()
-const { state, sites, connections, refresh, checkSite, checkNewSites } = useAssistant()
+const { state, sites, connections, refresh, checkSite, checkSites } = useAssistant()
 const { busy, attempt } = useAttempt()
 const toast = useToast()
 
 const id = computed(() => String(route.params.id))
 const site = computed(() => sites.value.find(s => s.id === id.value))
 const connection = computed(() => connections.value[id.value])
-watch(site, (s) => { if (s) void checkNewSites() }, { immediate: true })
+watch(site, (s) => { if (s) checkSites() }, { immediate: true })
 
 const TABS = [
   { value: 'verlauf', label: 'Verlauf', slot: 'history' as const },
@@ -40,7 +40,6 @@ const extensionsError = ref('')
 let newest = 0
 async function loadExtensions() {
   const mine = ++newest
-  extensions.value = null
   extensionsError.value = ''
   try {
     const found = await ask('site-extensions', { site: id.value })
@@ -57,29 +56,40 @@ watch(() => [tab.value, !!connection.value?.check && !connection.value.loading] 
 }, { immediate: true })
 const STATUS: Record<string, string> = { 'active': 'aktiv', 'inactive': 'nicht aktiv', 'must-use': 'immer aktiv', 'dropin': 'Systemdatei', 'parent': 'Grundlage des aktiven Themes', 'active-network': 'aktiv' }
 
-async function recheck() {
-  await checkSite(id.value)
-  if (connection.value?.check && extensions.value) await loadExtensions()
-}
+// Checked again, by the person or because an agent has changed something: the list may be out of date as well.
+watch(() => connection.value?.check, (now, before) => {
+  if (now && before && extensions.value) void loadExtensions()
+})
 
 // --------------------------------------------------------------------------------------- history and backups
 const LIMIT = 200
 const { value: entries, again: loadEntries } = useLive(() => ask('journal', { limit: LIMIT, site: id.value }))
+/** On their own: behind many reads they would not be among the latest entries. */
+const { value: changes, again: loadChanges } = useLive(() => ask('journal', { limit: LIMIT, site: id.value, changes: true }))
 const changesOnly = ref(false)
-const shown = computed(() => (entries.value ?? []).filter(e => !changesOnly.value || e.action !== 'wp_read'))
+const shown = computed(() => (changesOnly.value ? changes.value : entries.value))
 const { value: backups, again: loadBackups } = useLive(() => ask('backups', { site: id.value }), 8)
 const restoring = ref<Backup | null>(null)
 const restoreOpen = ref(false)
 const backupOf = (e: JournalEntry) => backups.value?.find(b => b.id === e.backup)
+/** The change that a backup was made for. */
+const changeOf = (b: Backup) => changes.value?.find(e => e.backup === b.id)
 function askRestore(backup: Backup) {
   restoring.value = backup
   restoreOpen.value = true
 }
+const restoreText = computed(() => {
+  if (!restoring.value) return ''
+  const change = changeOf(restoring.value)
+  return `Die Datenbank von „${site.value?.name}“ kommt auf den Stand von ${formatDateTime(restoring.value.createdAt)}${change ? `, vor „${titleOf(change)}“` : ''}. Alles, was seitdem dort entstanden ist, geht verloren, auch Kommentare und Bestellungen. Der jetzige Stand wird vorher gesichert.`
+})
 const restore = () => attempt('restore', async () => {
   try {
     await ask('backup-restore', { site: id.value, backup: restoring.value!.id })
+    void checkSite(id.value, true)
   } finally {
-    await Promise.all([loadBackups(), loadEntries()]) // also after a failure: the state before is a new backup
+    // Also after a failure: the state before is a new backup. Whether this works says nothing about putting back.
+    await Promise.allSettled([loadBackups(), loadEntries(), loadChanges()])
   }
 }, 'Die Sicherung ist zurückgespielt')
 
@@ -107,19 +117,25 @@ const trustKey = () => attempt('trust', async () => {
 }, 'Der Server ist bestätigt')
 
 const kindOpen = ref(false)
+/** Fixed when the question opens, so that it does not turn around while it closes. */
+const newKind = ref<Site['kind']>('test')
+function askKind() {
+  newKind.value = site.value!.kind === 'live' ? 'test' : 'live'
+  kindOpen.value = true
+}
 const changeKind = () => attempt('kind', async () => {
-  await ask('site-kind', { site: id.value, kind: site.value!.kind === 'live' ? 'test' : 'live' })
+  await ask('site-kind', { site: id.value, kind: newKind.value })
   await refresh()
 })
 
 const removeOpen = ref(false)
 const removeBackups = ref(false)
 const remove = () => attempt('remove', async () => {
-  const name = site.value!.name
-  await ask('site-remove', { site: id.value, backups: removeBackups.value })
-  delete connections.value[id.value]
+  const { id: removed, name } = site.value!
+  await ask('site-remove', { site: removed, backups: removeBackups.value })
   await router.push('/')
   await refresh()
+  delete connections.value[removed] // only now: a site without a connection would be checked again
   toast.add({ title: `„${name}“ ist getrennt`, color: 'success', icon: 'i-lucide-circle-check' })
 })
 
@@ -162,7 +178,7 @@ const details = computed(() => {
       <span v-else class="selectable text-muted">{{ address }}</span>
     </template>
     <template v-if="site" #actions>
-      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="connection?.loading" @click="recheck">
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="connection?.loading" @click="checkSite(id)">
         Neu prüfen
       </UButton>
     </template>
@@ -202,12 +218,12 @@ const details = computed(() => {
           </p>
           <template v-else-if="entries">
             <UCheckbox v-model="changesOnly" label="Nur Änderungen" class="mb-3 mt-1" />
-            <p v-if="!shown.length" class="text-muted">
-              Bisher wurde hier nur gelesen.
+            <p v-if="shown && !shown.length" class="text-muted">
+              Im Protokoll steht hier noch keine Änderung.
             </p>
-            <EntryList :entries="shown" :can-restore="e => !!backupOf(e)" @restore="e => askRestore(backupOf(e)!)" />
-            <p v-if="entries.length === LIMIT" class="mt-4 text-muted">
-              Das sind die letzten {{ LIMIT }} Einträge.
+            <EntryList v-else-if="shown" :entries="shown" :can-restore="e => !!backupOf(e)" @restore="e => askRestore(backupOf(e)!)" />
+            <p v-if="shown?.length === LIMIT" class="mt-4 text-muted">
+              Das sind die letzten {{ LIMIT }} {{ changesOnly ? 'Änderungen' : 'Einträge' }}.
             </p>
           </template>
         </template>
@@ -278,7 +294,14 @@ const details = computed(() => {
           </p>
           <ul v-if="backups?.length" class="rows">
             <li v-for="b in backups" :key="b.id" class="flex flex-wrap items-center gap-x-4 py-1.5">
-              <time :datetime="b.createdAt" class="min-w-0 flex-1 basis-60 font-semibold text-highlighted">{{ formatDateTime(b.createdAt) }}</time>
+              <div class="min-w-0 flex-1 basis-60">
+                <time :datetime="b.createdAt" class="font-semibold text-highlighted">{{ formatDateTime(b.createdAt) }}</time>
+                <p v-if="changeOf(b)" class="text-muted [overflow-wrap:anywhere]">
+                  Vor „{{ titleOf(changeOf(b)!) }}“<template v-if="changeOf(b)!.agent">
+                    durch {{ changeOf(b)!.agent }}
+                  </template>
+                </p>
+              </div>
               <span class="w-24 tabular-nums">{{ formatSize(b.bytes) }}</span>
               <UButton color="neutral" variant="outline" icon="i-lucide-history" :aria-label="`Sicherung von ${formatDateTime(b.createdAt)} zurückspielen`" @click="askRestore(b)">
                 Zurückspielen
@@ -305,8 +328,8 @@ const details = computed(() => {
             <UButton v-if="site.ssh.auth === 'password'" color="neutral" variant="outline" icon="i-lucide-key-round" @click="passwordOpen = true">
               Passwort ändern
             </UButton>
-            <UButton color="neutral" variant="outline" icon="i-lucide-tag" @click="kindOpen = true">
-              Als {{ site.kind === 'live' ? 'Testseite' : 'Live-Seite' }} einordnen
+            <UButton color="neutral" variant="outline" icon="i-lucide-tag" @click="askKind">
+              Als {{ site.kind === 'live' ? 'Test' : 'Live' }} einordnen
             </UButton>
             <UButton color="error" variant="outline" icon="i-lucide-unplug" @click="removeOpen = true">
               Seite trennen
@@ -325,17 +348,17 @@ const details = computed(() => {
       <ConfirmDialog
         v-model:open="restoreOpen"
         title="Sicherung zurückspielen?"
-        :description="restoring ? `Die Datenbank von „${site.name}“ kommt auf den Stand von ${formatDateTime(restoring.createdAt)}. Alles, was seitdem dort entstanden ist, geht verloren, auch Kommentare und Bestellungen. Der jetzige Stand wird vorher gesichert.` : ''"
+        :description="restoreText"
         confirm="Zurückspielen"
         danger
         :action="restore"
       />
       <ConfirmDialog
         v-model:open="kindOpen"
-        :title="site.kind === 'live' ? 'Als Testseite einordnen?' : 'Als Live-Seite einordnen?'"
-        :description="site.kind === 'live' ? 'Vor Änderungen gibt es dann keine Sicherung mehr. Wähle das nur, wenn auf der Seite nichts verloren gehen kann.' : 'Vor jeder Änderung wird dann die Datenbank gesichert. Die Seite steht zuerst auf „Nur lesen“.'"
+        :title="newKind === 'test' ? 'Als Test einordnen?' : 'Als Live einordnen?'"
+        :description="newKind === 'test' ? 'Vor Änderungen gibt es dann keine Sicherung mehr. Wähle das nur, wenn auf der Seite nichts verloren gehen kann.' : 'Vor jeder Änderung wird dann die Datenbank gesichert. Die Seite steht zuerst auf „Nur lesen“.'"
         confirm="Einordnung ändern"
-        :danger="site.kind === 'live'"
+        :danger="newKind === 'test'"
         :action="changeKind"
       />
       <ConfirmDialog

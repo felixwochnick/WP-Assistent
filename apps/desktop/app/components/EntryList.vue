@@ -6,11 +6,16 @@
 const props = defineProps<{ entries: JournalEntry[], nameOf?: (site: string) => string, canRestore?: (entry: JournalEntry) => boolean }>()
 defineEmits<{ restore: [entry: JournalEntry] }>()
 
+/** The key belongs to the entry, not to its place: new ones come in above while a button further down has the focus. */
 const days = computed(() => {
-  const groups = new Map<string, JournalEntry[]>()
+  const groups = new Map<string, { key: string, e: JournalEntry }[]>()
+  const keys = new Map<string, number>()
   for (const e of props.entries) {
+    const what = [e.time, e.site, e.action, ...e.args].join(' ')
+    const same = keys.get(what) ?? 0
+    keys.set(what, same + 1)
     const day = formatDay(e.time)
-    groups.set(day, [...(groups.get(day) ?? []), e])
+    groups.set(day, [...(groups.get(day) ?? []), { key: `${what} ${same}`, e }])
   }
   return [...groups]
 })
@@ -23,11 +28,11 @@ const days = computed(() => {
         {{ day }}
       </h2>
       <ol class="rows">
-        <li v-for="(e, i) in list" :key="i" class="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-3 py-2.25">
+        <li v-for="{ key, e } in list" :key="key" class="grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-3 py-2.25">
           <time :datetime="e.time" class="tabular-nums text-muted">{{ formatTime(e.time) }}</time>
           <div class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
             <div class="min-w-0 flex-1 basis-64">
-              <p>
+              <p class="[overflow-wrap:anywhere]">
                 <span class="font-semibold text-highlighted">{{ titleOf(e) }}</span><span v-if="nameOf" class="ms-3">{{ nameOf(e.site) }}</span><span v-if="e.agent" class="ms-3 text-muted">{{ e.agent }}</span>
               </p>
               <code class="command mt-0.5 block text-muted"><CommandText :text="commandOf(e)" /></code>

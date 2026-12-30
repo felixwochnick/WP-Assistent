@@ -1,6 +1,6 @@
 <script setup lang="ts">
 const LEAD = 'WP-Assistent gibt deinem Agenten über SSH und WP-CLI Zugriff auf deine eigenen Seiten und die deiner Kunden. Du legst je Seite fest, was erlaubt ist. Vor jeder Änderung an einer Live-Seite wird die Datenbank gesichert.'
-const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot', 'Gemini']
+const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot', 'Gemini CLI']
 
 const MEDIA = [
   { title: 'Von deinem Rechner', text: 'Nur aus Ordnern, die du freigibst. Versteckte Dateien bleiben außen vor. Ein Bild, das du nur in den Chat ziehst, kommt bei WP-Assistent nicht an.' },
@@ -16,7 +16,7 @@ const AGENT_NOTES = [
 ]
 
 const SAFETY = [
-  { title: 'Freigeben kannst nur du', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso für Testseiten, freigegebene Ordner und das Zurückspielen oder Löschen von Sicherungen. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug zum Freigeben bekommen Agenten nicht.' },
+  { title: 'Erlauben ist Sache eines Menschen', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso für Testseiten, freigegebene Ordner und das Zurückspielen oder Löschen von Sicherungen. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug dafür bekommen Agenten nicht.' },
   { title: 'Ohne Sicherung keine Änderung', text: 'Vor jeder Änderung einer Live-Seite wird ihre Datenbank auf deinem Rechner gesichert. Klappt das nicht, passiert auf der Seite nichts. Die letzten zehn Sicherungen je Seite bleiben, die Zahl kannst du ändern. Spielst du eine zurück, wird der aktuelle Stand vorher auch gesichert.' },
   { title: 'Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Agent, Ergebnis und zugehöriger Sicherung. Abgelehnte Befehle stehen ebenfalls darin.' },
   { title: 'Passwort im Schlüsselbund', text: 'Ein SSH-Passwort liegt nur im Schlüsselbund deines Systems. Agenten, Protokoll und Konfiguration sehen es nie. Die Anmeldung mit SSH-Schlüssel geht genauso.' },
@@ -26,7 +26,7 @@ const SAFETY = [
 
 const LIMITS = [
   { title: 'Erlaubte Änderungen reichen so weit wie dein SSH-Benutzer', text: 'Ein Agent kann dann alles, was dieser Benutzer kann, auch PHP ausführen. Bei einem Hosting-Paket betrifft das womöglich weitere Seiten im selben Paket.' },
-  { title: 'Die Freigabe lässt sich absichtlich umgehen', text: 'Ein Agent, der auf deinem Rechner mit deinen Rechten läuft, käme zum Beispiel über die Konfigurationsdatei daran vorbei. Erlaube ihm Befehle mit `wp-assistant` deshalb nicht dauerhaft.' },
+  { title: 'Die Bestätigung lässt sich absichtlich umgehen', text: 'Ein Agent, der auf deinem Rechner mit deinen Rechten läuft, käme zum Beispiel über die Konfigurationsdatei daran vorbei. Erlaube ihm Befehle mit `wp-assistant` deshalb nicht dauerhaft.' },
   { title: 'Was ein Agent liest, geht an seinen Anbieter', text: 'Das können personenbezogene Daten und Bestellungen sein oder Schlüssel, die ein Plugin in seinen Optionen ablegt. Kläre das, bevor du solche Seiten verbindest.' },
   { title: 'Gesichert wird nur die Datenbank', text: 'Gelöschte Dateien kommen damit nicht zurück, hochgeladene verschwinden nicht. Tabellen, die erst nach der Sicherung entstanden sind, bleiben stehen.' },
   { title: 'Testseiten werden nicht gesichert', text: 'Agenten dürfen sie sofort ändern. Ordne eine Seite, auf die es ankommt, deshalb immer als Live ein.' },
@@ -261,7 +261,7 @@ const STATUS = [
         <div class="max-w-[60ch] lg:pr-15">
           <h3>Ohne Fenster</h3>
           <p class="mt-1.5">
-            <RichText text="Alles geht auch auf der Befehlszeile, mit denselben Einstellungen. Ohne `--live` fragt das Programm, ob es eine Testseite ist." />
+            <RichText text="Fast alles geht auch auf der Befehlszeile, mit denselben Einstellungen. Ohne `--live` fragt das Programm, ob es eine Testseite ist." />
           </p>
         </div>
         <CodeBlock :code="COMMANDS" />

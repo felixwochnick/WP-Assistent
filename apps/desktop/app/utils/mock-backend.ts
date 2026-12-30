@@ -85,16 +85,17 @@ const journal: JournalEntry[] = fresh
   : [
       ran(6, 'hotel', 'Claude Code', 'wp_write', ['plugin', 'update', 'contact-form-7'], { backup: 6 }),
       ran(10, 'hotel', 'Claude Code', 'wp_write', ['post', 'update', '214', '-', '--post_status=publish'], { backup: 10 }),
-      ran(27, 'hotel', 'Codex', 'upload_media', ['/home/eva/Bilder/Webseite/terrasse.webp', '--featured_image', '--post_id=214'], { backup: 27 }),
+      ran(27, 'hotel', 'Codex', 'upload_media', ['/home/eva/Bilder/Webseite/terrasse.webp'], { backup: 27 }),
       ran(28, 'hotel', 'Codex', 'wp_read', ['post', 'list', '--post_type=page', '--format=json']),
       ran(48, 'relaunch', 'Claude Code', 'wp_write', ['post', 'create', '-', '--post_type=page', '--post_title=Zimmer und Preise']),
-      ran(141, 'kanzlei', 'ChatGPT', 'wp_write', ['option', 'update', 'blogdescription', 'Rechtsanwälte in Kiel'], { ok: false, refused: true, ms: 3, error: 'Diese Seite steht auf „Nur lesen“. Änderungen erlaubst du im Fenster von WP-Assistent.' }),
+      ran(141, 'kanzlei', 'ChatGPT', 'wp_write', ['option', 'update', 'blogdescription', 'Rechtsanwälte in Kiel'], { ok: false, refused: true, ms: 3, error: 'Diese Seite steht auf „Nur lesen“.' }),
       ran(DAY - 3 * HOUR, 'verein', 'Codex', 'wp_write', ['post', 'create', '-', '--post_type=page', '--post_title=Sommerfest', '--post_status=draft', '--porcelain'], { backup: DAY - 3 * HOUR }),
       ran(DAY - 3 * HOUR + 1, 'verein', undefined, 'restore', ['20261221-120000-000'], { ms: 9100, backup: DAY - 3 * HOUR + 1 }),
       ran(DAY + 2 * HOUR, 'werkstatt', 'Cursor', 'wp_write', ['theme', 'activate', 'hahn-2027'], { ok: false, error: 'Error: The \'hahn-2027\' theme could not be found.' }),
       ran(DAY + 3 * HOUR, 'hotel', 'Cursor', 'wp_write', ['option', 'update', 'timezone_string', 'Europe/Berlin'], { backup: DAY + 3 * HOUR }),
       ran(2 * DAY, 'baeckerei', 'Codex', 'wp_read', ['plugin', 'list', '--update=available']),
       ran(3 * DAY, 'weingut', 'Claude Desktop', 'wp_read', ['post', 'list', '--post_type=post', '--fields=ID,post_title,post_status']),
+      ran(5 * DAY, 'kanzlei', 'ChatGPT', 'wp_read', ['option', 'get', 'blogdescription']),
       ran(8 * DAY, 'blumenladen', 'Claude Desktop', 'wp_read', ['plugin', 'list', '--update=available']),
       ran(11 * DAY, 'praxis', 'Cursor', 'wp_read', ['core', 'version'])
     ]
@@ -112,13 +113,14 @@ const clients: ActionOutput<'clients'> = {
     client('antigravity', 'Google Antigravity', 'Desktop-App, Editor und Befehlszeile', 'Starte Antigravity neu.', '.gemini/config/mcp_config.json', installed),
     ...['Gemini CLI', 'Zed', 'opencode', 'Cline', 'Devin'].map(name => client(name.toLowerCase().split(' ')[0]!, name, 'Befehlszeile', '', '.config/x'))
   ],
-  stdio: ['wp-assistant', 'mcp-stdio']
+  stdio: ['wp-assistant', 'mcp-stdio'],
+  entry: JSON.stringify({ mcpServers: { 'wp-assistant': { command: 'wp-assistant', args: ['mcp-stdio'] } } }, null, 2)
 }
 const clientOf = (id: string) => clients.clients.find(c => c.id === id)!
 if (scenario === 'moved') {
   Object.assign(clientOf('claude-code'), { state: 'outdated', detail: '/home/eva/Downloads/WP-Assistent.AppImage' })
   Object.assign(clientOf('cursor'), { state: 'other', detail: 'npx some-other-server' })
-  Object.assign(clientOf('zed'), { state: 'error', detail: 'Die Datei /home/eva/.config/zed/settings.json ist nicht lesbar: Zeile 12' })
+  Object.assign(clientOf('zed'), { installed: true, state: 'error', detail: 'Die Datei /home/eva/.config/zed/settings.json ist nicht lesbar: Zeile 12' })
 }
 
 const find = (id: string) => {
@@ -195,11 +197,11 @@ const actions: Mock = {
   },
   'connect-abort': ({ id }) => void drafts.delete(id),
   'backups': ({ site: id }) => backups[id] ?? [],
-  'backup-restore': async ({ site: id }) => {
+  'backup-restore': async ({ site: id, backup: chosen }) => {
     await wait(900)
     const before = backup(id, 0)
     backups[id]!.unshift(before)
-    journal.unshift(ran(0, id, undefined, 'restore', ['20261230-101500-120'], { backup: 0 }))
+    journal.unshift(ran(0, id, undefined, 'restore', [chosen], { backup: 0 }))
     return before
   },
   'keep-backups': ({ count }) => void (state.keepBackups = count),
@@ -214,11 +216,12 @@ const actions: Mock = {
     return { folder }
   },
   'folder-remove': ({ folder }) => void (state.mediaFolders = state.mediaFolders.filter(f => f !== folder)),
-  'journal': ({ limit, site: id }) => journal.filter(e => !id || e.site === id).slice(0, limit),
+  'journal': ({ limit, site: id, changes }) => journal.filter(e => (!id || e.site === id) && (!changes || e.action !== 'wp_read')).slice(0, limit),
   'overview': () => ({
     sites: Object.fromEntries(state.sites.map(({ id }) => {
-      const last = journal.find(e => e.site === id && e.action !== 'restore')
-      return [id, { ...(backups[id]?.[0] ? { backup: backups[id][0].createdAt } : {}), ...(last ? { last: { time: last.time, ...(last.agent ? { agent: last.agent } : {}) } } : {}) }]
+      const last = journal.find(e => e.site === id && !e.refused && e.action !== 'restore')
+      const change = journal.find(e => e.site === id && e.action !== 'wp_read' && (e.ok || e.backup))
+      return [id, { ...(backups[id]?.[0] ? { backup: backups[id][0].createdAt } : {}), ...(last ? { last: { time: last.time, ...(last.agent ? { agent: last.agent } : {}) } } : {}), ...(change ? { change: change.time } : {}) }]
     })),
     recent: journal.slice(0, 5)
   }),

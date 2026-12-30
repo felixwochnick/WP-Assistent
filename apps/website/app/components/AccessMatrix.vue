@@ -9,7 +9,7 @@ const COLUMNS = [
   { site: 'Live', access: 'Änderungen erlaubt', icon: 'i-lucide-pencil', open: true }
 ]
 const ROWS: { what: string, cells: [Mark | null, string][] }[] = [
-  { what: 'Gilt', cells: [[null, 'Von Anfang an'], [null, 'Von Anfang an'], [null, 'Erst nach deiner Freigabe']] },
+  { what: 'Gilt', cells: [[null, 'Von Anfang an'], [null, 'Von Anfang an'], [null, 'Erst wenn du es erlaubst']] },
   { what: 'Plugins, Inhalte und Einstellungen ansehen', cells: [['yes', 'Ja'], ['yes', 'Ja'], ['yes', 'Ja']] },
   { what: 'Ändern und Dateien hochladen', cells: [['yes', 'Ja'], ['no', 'Abgelehnt'], ['yes', 'Ja']] },
   { what: 'Datenbank vor jeder Änderung sichern', cells: [['none', 'Nein'], ['none', 'Entfällt'], ['yes', 'Ja, sonst keine Änderung']] },

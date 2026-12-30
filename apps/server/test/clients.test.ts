@@ -249,6 +249,8 @@ test('an entry to copy by hand, for every agent', (t) => {
   const { clients } = computer(t);
   assert.match(clients.example('codex'), /^\[mcp_servers\.wp-assistant\]\ncommand = "\/opt\/WP Assistent\/wp-assistant-app"\n/);
   assert.deepEqual(JSON.parse(clients.example('claude-desktop')), { mcpServers: { 'wp-assistant': { command: STDIO[0], args: ['mcp-stdio'] } } });
+  const elsewhere = new Clients({ stdio: STDIO, home: '/x', env: { XDG_DATA_HOME: '/data' }, platform: 'linux', system: [] });
+  assert.deepEqual(JSON.parse(elsewhere.entry()), { mcpServers: { 'wp-assistant': { command: STDIO[0], args: ['mcp-stdio'], env: { XDG_DATA_HOME: '/data' } } } }, 'for any other agent');
   assert.throws(() => clients.example('nobody'), /Möglich sind: claude-desktop, /);
 });
 
@@ -258,7 +260,9 @@ test('programs that are not there or fail are explained', async (t) => {
   await assert.rejects(clients.connect('claude-code'), /kaputt/);
   fs.rmSync(bin);
   fs.rmSync(path.join(home, '.config/Claude'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ mcpServers: { 'wp-assistant': { command: '/alt', args: ['mcp-stdio'] } } }));
   assert.deepEqual([state('claude-code').installed, state('claude-desktop').installed], [false, false]);
+  assert.equal(state('claude-code').state, 'off', 'only Claude Code itself could take it out');
   await assert.rejects(clients.connect('claude-code'), /nicht gefunden/);
   await assert.rejects(clients.connect('claude-desktop'), /nicht gefunden/);
 });

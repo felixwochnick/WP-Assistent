@@ -40,12 +40,13 @@ export class Journal {
     fs.appendFileSync(this.file, `${JSON.stringify(line)}\n`, { mode: 0o600 });
   }
 
-  /** Newest first, of all sites or of one. */
-  list(limit = 200, site?: string): JournalEntry[] {
+  /** Newest first. `site`: only of this one, `changes`: without what only read. */
+  list(limit = 200, { site, changes = false }: { site?: string | undefined; changes?: boolean | undefined } = {}): JournalEntry[] {
+    const wanted = (e: JournalEntry) => (!site || e.site === site) && (!changes || e.action !== 'wp_read');
     const found: JournalEntry[] = [];
     for (const file of [this.file, `${this.file}.1`]) {
       const entries = this.entries(file);
-      for (let i = entries.length - 1; i >= 0 && found.length < limit; i--) if (!site || entries[i]!.site === site) found.push(entries[i]!);
+      for (let i = entries.length - 1; i >= 0 && found.length < limit; i--) if (wanted(entries[i]!)) found.push(entries[i]!);
     }
     return found;
   }

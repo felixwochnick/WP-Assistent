@@ -46,7 +46,7 @@ Dann zum Beispiel: „Leg auf der Testseite eine Seite ‚Über uns‘ an und ni
 
 ## Ohne Fenster
 
-Alles geht auch über die Befehlszeile, mit denselben Einstellungen. Nach der Installation des `.deb` heißt das Programm
+Fast alles geht auch über die Befehlszeile, mit denselben Einstellungen. Nach der Installation des `.deb` heißt das Programm
 `wp-assistant`, sonst entpacke das Archiv z. B. nach `~/.local/bin`.
 
 ```sh
@@ -68,8 +68,9 @@ Gibst du `--live` nicht an, fragt das Programm, ob auf der Seite nichts verloren
 ## Was geschützt ist
 
 - **Live-Seiten** stehen auf „Nur lesen“, bis du Änderungen erlaubst.
-- **Freigaben** gibt es auf der Befehlszeile nur mit deiner Bestätigung in einem Terminal, nicht aus der Shell eines Agenten.
-  Das gilt für Änderungen an Live-Seiten, Testseiten und Ordner, ebenso für das Zurückspielen und Löschen von Sicherungen.
+- **Erlauben ist Sache eines Menschen.** Auf der Befehlszeile geht es nur mit deiner Bestätigung in einem Terminal, nicht aus
+  der Shell eines Agenten. Das gilt für Änderungen an Live-Seiten, für Testseiten und Ordner, ebenso für das Zurückspielen und
+  Löschen von Sicherungen. Ein Werkzeug dafür bekommen Agenten nicht.
 - **Vor jeder Änderung** an einer Live-Seite wird die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert
   nichts. Zurückspielen kannst du sie in der App.
 - **Passwörter** liegen nur im Schlüsselbund. Agenten, das Protokoll und die Konfiguration sehen sie nie.

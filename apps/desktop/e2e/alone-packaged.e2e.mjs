@@ -79,7 +79,7 @@ test('the installed app: connect a site with a password, connect an agent, quit'
   await app.see('wp option get blogname');
 
   await app.click('Einstellungen');
-  await app.click('Beim Anmelden am Computer starten');
+  await app.click('Beim Anmelden am Rechner starten');
   await becomes(() => fs.existsSync(autostart), Boolean);
   assert.match(fs.readFileSync(autostart, 'utf8'), /^Exec=\/usr\/bin\/wp-assistant-app --background$/m);
   await shot('settings');

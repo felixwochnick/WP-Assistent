@@ -34,7 +34,7 @@ const places = computed(() => [
           v-if="state.autostart !== null"
           :model-value="state.autostart"
           :loading="busy === 'autostart'"
-          label="Beim Anmelden am Computer starten"
+          label="Beim Anmelden am Rechner starten"
           description="WP-Assistent startet dann ohne Fenster. Nötig ist das nicht: Agenten starten ihn auch selbst."
           @update:model-value="setAutostart"
         />

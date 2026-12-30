@@ -103,7 +103,7 @@ let connected = false
 const finish = () => run('finish', async () => {
   const { site, check } = await ask('connect-finish', { id: scan.value!.id, kind: kind.value!, path: folder.value, command: place.command, ...(docker.value ? { docker: docker.value } : {}) })
   connected = true
-  connections.value[site.id] = { loading: false, check }
+  connections.value[site.id] = { loading: false, at: new Date().toISOString(), check }
   await refresh()
   toast.add({ title: `„${site.name}“ ist verbunden`, color: 'success', icon: 'i-lucide-circle-check' })
   await navigateTo(`/seiten/${site.id}`)

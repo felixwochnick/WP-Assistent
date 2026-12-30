@@ -49,7 +49,7 @@ const remove = (folder: string) => attempt(folder, async () => {
           <p v-else-if="!f.files" class="text-muted">
             Keine passenden Dateien
           </p>
-          <p v-else class="text-muted">
+          <p v-else class="text-muted [overflow-wrap:anywhere]">
             {{ f.more ? `Mehr als ${f.files} Dateien` : count(f.files, 'Datei', 'Dateien') }}, zuletzt {{ f.newest.join(', ') }}
           </p>
         </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { de } from '@nuxt/ui/locale'
 
-const { server, state, clients, connectedAgents, start } = useAssistant()
+const { server, state, clients, connectedAgents, outdatedAgents, agentSeen, start } = useAssistant()
 const route = useRoute()
 
 const areas = computed(() => [
@@ -55,8 +55,8 @@ onMounted(() => {
             <span class="size-1.75 shrink-0 rounded-full" :class="status.dot" />
             <span role="status">{{ status.text }}</span>
           </p>
-          <p v-if="server.state === 'running' && clients">
-            {{ connectedAgents ? `${count(connectedAgents, 'Agent', 'Agenten')} verbunden` : 'Kein Agent verbunden' }}
+          <p v-if="server.state === 'running' && clients && (connectedAgents || outdatedAgents.length || !agentSeen)">
+            {{ connectedAgents ? `${count(connectedAgents, 'Agent', 'Agenten')} verbunden` : outdatedAgents.length ? 'Verbindung erneuern' : 'Kein Agent verbunden' }}
           </p>
         </div>
       </aside>

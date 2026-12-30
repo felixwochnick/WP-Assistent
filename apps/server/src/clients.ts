@@ -62,6 +62,12 @@ export class Clients {
     return this.ctx.stdio;
   }
 
+  /** The entry for an agent that is not in the list, to be copied by hand. */
+  entry(): string {
+    const [command, ...args] = this.ctx.stdio;
+    return JSON.stringify({ mcpServers: { [ENTRY]: { command, args, ...locations(this.place.env) } } }, null, 2);
+  }
+
   private agent(id: string): Agent {
     const agent = AGENTS.find((a) => a.id === id);
     if (!agent) throw new UserError(`Den Agenten „${id}“ gibt es nicht. Möglich sind: ${AGENTS.map((a) => a.id).join(', ')}`);
@@ -75,7 +81,9 @@ export class Clients {
   private look(a: Agent): ClientStatus {
     const { id, name, uses, next } = a;
     const file = a.file(this.place);
-    return { id, name, uses, next, installed: a.found(this.place), file, ...this.state(a, file) };
+    const installed = a.found(this.place);
+    // What is left over in a file that only the program itself may change cannot be taken out without it.
+    return { id, name, uses, next, installed, file, ...(a.ownCommand && !installed ? { state: 'off' } : this.state(a, file)) };
   }
 
   /** `mark`: the byte order mark some editors put in front, it has to stay. */
@@ -123,7 +131,7 @@ export class Clients {
   async connect(id: string): Promise<ClientStatus> {
     const agent = this.agent(id);
     const now = this.look(agent);
-    if (!now.installed) throw new UserError(`${now.name} wurde auf diesem Computer nicht gefunden.`);
+    if (!now.installed) throw new UserError(`${now.name} wurde auf diesem Rechner nicht gefunden.`);
     if (now.state === 'error') throw new UserError(now.detail!);
     if (now.state === 'connected') return now;
     if (agent.ownCommand) await this.addWithCommand(now);
@@ -162,7 +170,7 @@ export class Clients {
   private async claude(args: string[]): Promise<void> {
     const { home, env: all } = this.place;
     const command = findCommand('claude', this.place) ?? findCommand('claude', { ...this.place, env: { PATH: path.join(home, '.claude/local') } });
-    if (!command) throw new UserError('Claude Code wurde auf diesem Computer nicht gefunden.');
+    if (!command) throw new UserError('Claude Code wurde auf diesem Rechner nicht gefunden.');
     // Without the variables of a Claude Code session this program may have been started from.
     const env = Object.fromEntries(Object.entries(all).filter(([k]) => !/^CLAUDE(CODE$|_CODE_)/.test(k)));
     // Installed with npm, claude is a script that needs the "node" next to it.

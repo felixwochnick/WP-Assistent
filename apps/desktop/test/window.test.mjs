@@ -200,6 +200,17 @@ describe('using it', { concurrency: 4 }, () => {
     await page.context().close();
   });
 
+  test('a live site becomes a test site after a question', async () => {
+    const page = await win.page({ route: '/seiten/verein?bereich=verbindung' });
+    await button(page, 'Als Test einordnen').click();
+    const dialog = page.getByRole('dialog', { name: 'Als Test einordnen?' });
+    await see(page, 'Vor Änderungen gibt es dann keine Sicherung mehr.');
+    await dialog.getByRole('button', { name: 'Einordnung ändern' }).click();
+    await button(page, 'Als Live einordnen').waitFor();
+    await dialog.waitFor({ state: 'detached' });
+    await page.context().close();
+  });
+
   test('disconnects a site', async () => {
     const page = await win.page({ route: '/seiten/praxis?bereich=verbindung' });
     await button(page, 'Seite trennen').click();
@@ -245,6 +256,7 @@ describe('using it', { concurrency: 4 }, () => {
     await inspect(page, 'connected');
     await button(page, 'Claude Desktop trennen').click();
     await see(page, 'Claude Desktop ist getrennt');
+    await see(page, 'Eine laufende Sitzung behält den Zugriff, bis du sie beendest.');
     await see(page, 'Kein Agent verbunden');
     await page.context().close();
   });
@@ -258,6 +270,15 @@ describe('using it', { concurrency: 4 }, () => {
     await button(page, 'Cursor trennen').waitFor();
     await see(page, 'settings.json ist nicht lesbar');
     assert.equal(await page.getByRole('button', { name: /^Zed/ }).count(), 0);
+    await page.context().close();
+  });
+
+  test('an agent whose entry starts an older version is named on the first page', async () => {
+    const page = await win.page({ scenario: 'moved' });
+    await see(page, 'Claude Code: Der Eintrag führt zu WP-Assistent an einem anderen Ort.');
+    assert.equal(await page.getByText('Noch kennt kein Agent').count(), 0);
+    await page.getByRole('link', { name: 'Verbindung erneuern' }).click();
+    await button(page, 'Claude Code erneuern').waitFor();
     await page.context().close();
   });
 
@@ -275,7 +296,7 @@ describe('using it', { concurrency: 4 }, () => {
     await settled(page);
     const rows = page.getByRole('main').getByRole('row');
     const names = async () => (await rows.getByRole('link').allTextContents()).map((n) => n.trim()).join(', ');
-    assert.equal(await names(), 'Bäckerei Sommer, Blumenladen am Markt, Hotel Seeblick, Kanzlei Weber, Praxis Lindner, Relaunch Seeblick, Theme-Werkstatt, Turnverein Nord, Weingut Hahn');
+    await becomes(names, 'Bäckerei Sommer, Blumenladen am Markt, Hotel Seeblick, Kanzlei Weber, Praxis Lindner, Relaunch Seeblick, Theme-Werkstatt, Turnverein Nord, Weingut Hahn');
     await button(page, 'Mit Updates 5').click();
     await becomes(names, 'Blumenladen am Markt, Hotel Seeblick, Kanzlei Weber, Theme-Werkstatt, Turnverein Nord');
     await button(page, 'Änderungen erlaubt 4').click();
@@ -287,6 +308,12 @@ describe('using it', { concurrency: 4 }, () => {
     await inspect(page, 'nothing found');
     await button(page, 'Alle anzeigen').click();
     await becomes(() => rows.count(), 10);
+    // Text that is marked somewhere else does not hold up the click: most of the window cannot be marked, so it stays
+    await page.evaluate(() => {
+      const text = document.querySelector('main section h2');
+      text.style.userSelect = 'text';
+      getSelection().selectAllChildren(text);
+    });
     await rows.nth(1).getByText('Aktuell').click();
     await heading(page, 'Bäckerei Sommer');
     await page.context().close();
@@ -313,13 +340,18 @@ describe('using it', { concurrency: 4 }, () => {
     const page = await win.page({ route: '/protokoll' });
     const entries = page.getByRole('main').locator('ol > li');
     await entries.first().waitFor();
-    assert.equal(await entries.count(), 14);
+    assert.equal(await entries.count(), 15);
     await see(page, 'Diese Seite steht auf „Nur lesen“.');
     await page.getByRole('checkbox', { name: 'Nur Änderungen' }).click();
     await becomes(() => entries.count(), 9);
     await page.getByRole('combobox', { name: 'Seite' }).click();
     await page.getByRole('option', { name: 'Turnverein Nord' }).click();
     await becomes(() => entries.count(), 2);
+    await page.getByRole('combobox', { name: 'Seite' }).click();
+    await page.getByRole('option', { name: 'Weingut Hahn' }).click();
+    await see(page, 'Dazu gibt es keine Einträge.');
+    await page.getByRole('checkbox', { name: 'Nur Änderungen' }).click();
+    await becomes(() => entries.count(), 1);
     await page.context().close();
   });
 
@@ -357,7 +389,7 @@ describe('when something goes wrong or takes long', { concurrency: 4 }, () => {
     const requests = [];
     const api = {
       'state': () => ({ version: '0.0.0', sites: sites.map(siteOf), mediaFolders: [], keepBackups: 10, autostart: false, service: { running: true, background: false }, folders: { config: '/c', backups: '/b' } }),
-      'clients': () => ({ clients: [], stdio: ['/app', 'mcp-stdio'] }), 'overview': () => ({ sites: {}, recent: [] }), 'folders': () => [], 'backups': () => [], 'journal': () => [],
+      'clients': () => ({ clients: [], stdio: ['/app', 'mcp-stdio'], entry: '{}' }), 'overview': () => ({ sites: {}, recent: [] }), 'folders': () => [], 'backups': () => [], 'journal': () => [],
       'site-check': () => CHECK, 'site-extensions': () => ({ plugins: [], themes: [] }), 'site-password': () => {}, ...answers,
     };
     const commands = { 'plugin:event|listen': () => 1, 'server_status': () => status(opened), 'app_info': () => ({ version: '0.0.0', log_dir: null, tray: true }) };
@@ -563,10 +595,154 @@ describe('when something goes wrong or takes long', { concurrency: 4 }, () => {
     await page.context().close();
   });
 
+  const MINUTE = 60_000;
+  const before = (ms) => new Date(Date.now() - ms).toISOString();
+  const backupOf = (id, ms) => ({ id, site: 'a', createdAt: before(ms), bytes: 5000 });
+  const written = (args, ms, more = {}) => ({ time: before(ms), site: 'a', agent: 'Codex', action: 'wp_write', args: args.split(' '), ms: 3, ok: true, ...more });
+  const only = (list, { limit, changes }) => list.filter((e) => !changes || e.action !== 'wp_read').slice(0, limit);
+
+  test('two backups of the same minute can be told apart, and the chosen one is put back', async () => {
+    const at = Math.floor(Date.now() / MINUTE) * MINUTE - 5 * MINUTE;
+    const [older, newer] = [Date.now() - at - 10_000, Date.now() - at - 40_000];
+    const chosen = [];
+    const { page } = await served({
+      'route': '/seiten/a?bereich=sicherungen', 'backups': () => [backupOf('neu', newer), backupOf('alt', older)],
+      'journal': (input) => only([written('plugin update akismet', newer, { backup: 'neu' }), written('theme activate x', older, { backup: 'alt' })], input),
+      'backup-restore': ({ backup }) => void chosen.push(backup),
+    });
+    await see(page, 'Vor „Theme aktivieren“ durch Codex');
+    const rows = page.getByRole('button', { name: /^Sicherung von .* zurückspielen$/ });
+    const names = await rows.evaluateAll((all) => all.map((e) => e.getAttribute('aria-label')));
+    assert.equal(new Set(names).size, 2, names.join());
+    await inspect(page, 'backups');
+    await rows.nth(1).click();
+    await see(page, /auf den Stand von .+:10, vor „Theme aktivieren“\./);
+    await button(page, 'Zurückspielen').click();
+    await see(page, 'Die Sicherung ist zurückgespielt');
+    assert.deepEqual(chosen, ['alt']);
+    await page.context().close();
+  });
+
+  test('a list that cannot be loaded afterwards does not make putting back a failure', async () => {
+    let done = false;
+    const { page, asked } = await served({
+      'route': '/seiten/a?bereich=sicherungen', 'backup-restore': () => void (done = true),
+      'backups': () => {
+        if (done) throw new Error('Die Liste ist nicht lesbar.');
+        return [backupOf('b', MINUTE)];
+      },
+    });
+    await page.getByRole('button', { name: /^Sicherung von .* zurückspielen$/ }).click();
+    await button(page, 'Zurückspielen').click();
+    await see(page, 'Die Sicherung ist zurückgespielt');
+    assert.equal(await page.getByText('Das hat nicht geklappt').count(), 0);
+    await becomes(() => asked('site-check a'), 2, 'versions and updates may be other ones now');
+    await page.context().close();
+  });
+
+  test('a button in the history stays the same when something new comes in above it', async () => {
+    const list = [written('plugin update akismet', 3 * MINUTE, { backup: 'b1' })];
+    const { page } = await served({ route: '/seiten/a', journal: (input) => only(list, input), backups: () => list.map((e) => backupOf(e.backup, 3 * MINUTE)) }, { clock: true });
+    const back = page.getByRole('button', { name: /^Stand davor: Plugin aktualisieren/ });
+    await back.focus();
+    list.unshift(written('option update blogname x', 0, { backup: 'b2' }));
+    await page.clock.fastForward(9000);
+    await page.getByRole('button', { name: /^Stand davor/ }).nth(1).waitFor();
+    assert.equal(await back.evaluate((e) => e === document.activeElement), true);
+    await page.keyboard.press('Enter');
+    await see(page, ', vor „Plugin aktualisieren“.');
+    await page.context().close();
+  });
+
+  test('a change is found behind hundreds of reads', async () => {
+    const list = [...Array.from({ length: 250 }, (_, i) => written('option get home', i * 1000, { action: 'wp_read' })), written('plugin update akismet', 60 * MINUTE)];
+    for (const route of ['/seiten/a', '/protokoll']) {
+      const { page } = await served({ route, journal: (input) => only(list, input) });
+      const entries = page.getByRole('main').locator('ol > li');
+      await see(page, 'Das sind die letzten 200 Einträge.');
+      assert.equal(await entries.count(), 200);
+      await page.getByRole('checkbox', { name: 'Nur Änderungen' }).click();
+      await becomes(() => entries.count(), 1, route);
+      await see(page, 'Plugin aktualisieren');
+      await page.context().close();
+    }
+  });
+
+  test('a site is checked again when an agent has changed it and it is quiet since', async () => {
+    const checks = [{ ...CHECK, updates: { core: 0, plugins: 3, themes: 0 } }, CHECK];
+    let change;
+    const { page, asked } = await served({ 'site-check': () => checks.shift(), 'overview': () => ({ sites: { a: { ...(change ? { change } : {}) } }, recent: [] }) }, { clock: true });
+    const updates = page.getByRole('main').getByRole('row').nth(1);
+    await updates.getByText('3', { exact: true }).waitFor();
+    change = new Date(Date.now() + 1000).toISOString();
+    await page.clock.fastForward(9000);
+    await becomes(() => asked('overview'), 2);
+    assert.equal(asked('site-check a'), 1, 'maybe the agent is still at work');
+    await page.clock.fastForward(9000);
+    await updates.getByText('Aktuell').waitFor();
+    await page.clock.fastForward(9000);
+    await becomes(() => asked('overview'), 4);
+    assert.equal(asked('site-check a'), 2);
+    await page.context().close();
+  });
+
+  test('a site that was away comes back by itself; a refused login is not repeated', async () => {
+    const away = [() => { throw Object.assign(new Error('Nicht erreichbar.'), { problem: 'unreachable' }); }, () => CHECK];
+    const { page, asked } = await served({ 'sites': ['a', 'b'], 'site-check': ({ site }) => (site === 'a' ? away.shift()() : refused()) }, { clock: true });
+    await see(page, 'Nicht erreichbar');
+    await becomes(() => asked('site-check b'), 1);
+    await page.clock.fastForward(30_000);
+    await becomes(() => asked('overview'), 2);
+    assert.equal(asked('site-check a'), 1);
+    await page.clock.fastForward(40_000);
+    await page.getByRole('main').getByText('7.2', { exact: true }).waitFor();
+    assert.deepEqual([asked('site-check a'), asked('site-check b')], [2, 1]);
+    await page.context().close();
+  });
+
+  test('an agent that was entered by hand is known from the log', async () => {
+    for (const [recent, hints] of [[[], 1], [[written('option get home', 0, { action: 'wp_read' })], 0]]) {
+      const { page } = await served({ overview: () => ({ sites: {}, recent }) });
+      await see(page, 'gib einen Ordner frei');
+      assert.equal(await page.getByText('Noch kennt kein Agent deine Seiten.').count(), hints);
+      assert.equal(await page.getByText('Kein Agent verbunden').count(), hints);
+      await page.context().close();
+    }
+  });
+
+  test('an entry that a removed agent has left behind can be taken away', async () => {
+    const zed = { id: 'zed', name: 'Zed', uses: 'Editor', next: '', installed: false, state: 'connected', file: '/x' };
+    const { page } = await served({ 'route': '/agenten', 'clients': () => ({ clients: [zed, { ...zed, id: 'cline', name: 'Cline', state: 'other', detail: 'npx x' }], stdio: ['/app'], entry: '{}' }), 'client-disconnect': () => void (zed.state = 'off') });
+    await see(page, 'Nicht mehr installiert, der Eintrag ist noch da');
+    await see(page, 'Cline');
+    assert.equal(await page.getByRole('button', { name: /Cline/ }).count(), 0, 'not ours, not here');
+    await button(page, 'Eintrag entfernen: Zed').click();
+    await see(page, 'Zed, Cline');
+    await page.context().close();
+  });
+
+  test('long names from agents and files stay inside a narrow window', async () => {
+    const [agent, name] = ['A'.repeat(40), 'x'.repeat(90)];
+    const list = [written(`plugin install ${name}`, 0, { agent, site: 'y'.repeat(100), ok: false, error: name }), written('plugin update x', 0, { agent, backup: 'b' })];
+    for (const [route, width] of [['/', 760], ['/', 1040], ['/seiten/a', 760], ['/seiten/a?bereich=sicherungen', 760], ['/protokoll', 760], ['/medien', 760], ['/agenten', 760]]) {
+      const { page } = await served({
+        route,
+        journal: (input) => only(list, input), backups: () => [backupOf('b', 0)],
+        overview: () => ({ sites: { a: { last: { time: before(0), agent }, backup: before(0) } }, recent: list }),
+        folders: () => [{ folder: `/${name}`, exists: true, files: 2, more: false, newest: [`${name}.jpg`] }],
+        clients: () => ({ clients: [{ id: 'z', name: 'Google Antigravity', uses: 'Desktop-App, Editor und Befehlszeile', next: '', installed: true, state: 'outdated', detail: `/${name}`, file: '/x' }], stdio: [`/${name}`, 'mcp-stdio'], entry: '{}' }),
+      }, { width, height: 540 });
+      await page.getByText(route.startsWith('/seiten') ? agent : name).filter({ visible: true }).first().waitFor();
+      await settled(page);
+      await inspect(page, `${route} ${width}`);
+      await page.context().close();
+    }
+  });
+
   test('when an agent cannot be connected, the page shows what is there now', async () => {
     const code = { id: 'claude-code', name: 'Claude Code', uses: 'Befehlszeile', next: '', installed: true, state: 'outdated', detail: '/alt', file: '/x' };
     const { page } = await served({
-      'route': '/agenten', 'clients': () => ({ clients: [code], stdio: ['/app', 'mcp-stdio'] }),
+      'route': '/agenten', 'clients': () => ({ clients: [code], stdio: ['/app', 'mcp-stdio'], entry: '{}' }),
       'client-connect': () => {
         code.state = 'off';
         throw new Error('Der bisherige Eintrag ist schon entfernt.');
@@ -588,6 +764,17 @@ describe('when something goes wrong or takes long', { concurrency: 4 }, () => {
       [entry('post update 12 - --post_status=publish'), 'Inhalt ändern', 'Ausgeführt'],
       [entry('post delete 12 13'), 'Inhalte löschen', 'Ausgeführt'],
       [entry('core update'), 'WordPress aktualisieren', 'Ausgeführt'],
+      [entry('post create /tmp/a.txt b --post_title=x'), 'Inhalt anlegen', 'Ausgeführt'],
+      [entry('post generate --count=5'), 'Inhalte anlegen', 'Ausgeführt'],
+      [entry('post meta update 12 farbe blau'), 'Inhalt ändern', 'Ausgeführt'],
+      [entry('option update blogname Neu'), 'Einstellung ändern', 'Ausgeführt'],
+      [entry('term create category Neuigkeiten'), 'Kategorie anlegen', 'Ausgeführt'],
+      [entry('term delete post_tag 3 4'), 'Schlagwörter löschen', 'Ausgeführt'],
+      [entry('term update marke 7 --name=x'), 'Begriff ändern', 'Ausgeführt'],
+      [entry('language core install de_DE'), 'Sprachpaket installieren', 'Ausgeführt'],
+      [entry('language plugin install akismet de_DE'), 'Sprachpaket installieren', 'Ausgeführt'],
+      [entry('language core is-installed de_DE'), 'Sprachpakete ansehen', 'Ausgeführt'],
+      [entry('db export -'), 'Datenbank exportieren', 'Ausgeführt'],
       [entry('menu item add-post main 12'), 'Menü ändern', 'Ausgeführt'],
       [entry('rewrite flush'), 'Permalinks ändern', 'Ausgeführt'],
       [entry('search-replace a b'), 'Suchen und ersetzen', 'Ausgeführt'],

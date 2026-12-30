@@ -12,7 +12,11 @@ export const count = (n: number, one: string, many: string) => `${n} ${n === 1 ?
 
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
 
-export const formatDateTime = (iso: string) => new Date(iso).toLocaleString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })
+/** "Mi., 30. Dezember um 14:02:09": agents make several backups in one minute. */
+export function formatDateTime(iso: string, now = new Date()): string {
+  const day = new Date(iso)
+  return day.toLocaleString('de-DE', { weekday: 'short', day: 'numeric', month: 'long', ...(day.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }), hour: '2-digit', minute: '2-digit', second: '2-digit' })
+}
 
 /** Full days between two times, by the calendar */
 const daysAgo = (iso: string, now: Date) => Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86_400_000)

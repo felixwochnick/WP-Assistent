@@ -7,7 +7,9 @@ const { connections } = useAssistant()
 
 /** The whole row opens the site with the mouse; for the keyboard and for screen readers its name is the link. */
 function open(event: MouseEvent, id: string) {
-  if (!event.defaultPrevented && !window.getSelection()?.toString()) void navigateTo(`/seiten/${id}`)
+  const selection = window.getSelection()
+  const selecting = selection?.toString() && (event.currentTarget as Node).contains(selection.anchorNode)
+  if (!event.defaultPrevented && !selecting) void navigateTo(`/seiten/${id}`)
 }
 </script>
 
@@ -82,7 +84,7 @@ function open(event: MouseEvent, id: string) {
         <td class="hidden pe-6! @2xl:table-cell">
           <template v-if="overview?.sites[site.id]?.last">
             <time :datetime="overview.sites[site.id]!.last!.time">{{ formatAgo(overview.sites[site.id]!.last!.time) }}</time>
-            <span class="block text-xs leading-4.25 text-muted">{{ overview.sites[site.id]!.last!.agent }}</span>
+            <span class="block max-w-36 truncate text-xs leading-4.25 text-muted" :title="overview.sites[site.id]!.last!.agent">{{ overview.sites[site.id]!.last!.agent }}</span>
           </template>
           <span v-else-if="overview" class="text-muted">Noch keiner</span>
         </td>

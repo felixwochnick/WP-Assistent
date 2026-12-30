@@ -9,7 +9,7 @@ import { Assistant } from './assistant.js';
 import { Clients, type ClientState } from './clients.js';
 import type { SiteInput } from './config.js';
 import { Connector } from './connector.js';
-import { completeEnvironment, locations } from './environment.js';
+import { completeEnvironment } from './environment.js';
 import { germanOf, UserError } from './errors.js';
 import { systemKeyring } from './keyring.js';
 import { launcher, self } from './launch.js';
@@ -43,7 +43,7 @@ Medien und Sicherungen
   wp-assistant log [<Anzahl>]
 
 Agenten
-  wp-assistant agent list                     welche es auf diesem Computer gibt und welche verbunden sind
+  wp-assistant agent list                     welche es auf diesem Rechner gibt und welche verbunden sind
   wp-assistant agent connect|disconnect <Agent>
   wp-assistant mcp-config [<Agent>]           Eintrag zum Kopieren zeigen
   wp-assistant mcp-stdio                      so starten Agenten das Programm
@@ -90,10 +90,8 @@ export async function main(argv: readonly string[]): Promise<number> {
       return -1; // runs until the agent closes the connection
     }
     if (command === 'mcp-config') {
-      if (argv[1]) return process.stdout.write(new Clients({ stdio: [...launcher(), 'mcp-stdio'] }).example(argv[1])), 0;
-      const [program, ...args] = [...launcher(), 'mcp-stdio'];
-      print(JSON.stringify({ mcpServers: { 'wp-assistant': { command: program, args, ...locations() } } }, null, 2));
-      return 0;
+      const clients = new Clients({ stdio: [...launcher(), 'mcp-stdio'] });
+      return process.stdout.write(argv[1] ? clients.example(argv[1]) : `${clients.entry()}\n`), 0;
     }
 
     const assistant = new Assistant({ paths, askpass: [...self(), 'askpass'] });

@@ -1,8 +1,7 @@
 <script setup lang="ts">
 /** All sites, what is still missing before an agent can work, and what was run last. */
-const { sites, state, clients, connections, connectedAgents, checkNewSites } = useAssistant()
-const { value: overview } = useLive(() => ask('overview'), 8)
-watch(() => sites.value.length, () => void checkNewSites(), { immediate: true })
+const { sites, state, overview, clients, connections, connectedAgents, outdatedAgents, agentSeen, checkSites } = useAssistant()
+watch(() => sites.value.length, checkSites, { immediate: true })
 
 const FILTERS = [
   { id: 'all', label: 'Alle', has: () => true },
@@ -20,6 +19,7 @@ const shown = computed(() => {
     .filter(s => has(s) && words.every(w => `${s.name} ${addressOf(s, connections.value[s.id])} ${s.ssh.host}`.toLocaleLowerCase('de').includes(w)))
     .sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }))
 })
+const noAgent = computed(() => !connectedAgents.value && !outdatedAgents.value.length && !agentSeen.value)
 const nameOf = (id: string) => sites.value.find(s => s.id === id)?.name ?? id
 </script>
 
@@ -71,12 +71,18 @@ const nameOf = (id: string) => sites.value.find(s => s.id === id)?.name ?? id
       </p>
 
       <div class="flex-1 space-y-6 bg-muted px-6 pb-6 pt-3.5">
-        <section v-if="clients && (!connectedAgents || !state!.mediaFolders.length)" aria-labelledby="next-title">
+        <section v-if="clients && overview && (noAgent || outdatedAgents.length || !state!.mediaFolders.length)" aria-labelledby="next-title">
           <h2 id="next-title" class="mb-1.5">
             Noch zu tun
           </h2>
           <ul class="rows">
-            <li v-if="!connectedAgents" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
+            <li v-if="outdatedAgents.length" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
+              <span class="min-w-0 flex-1 basis-80">{{ outdatedAgents.map(c => c.name).join(', ') }}: Der Eintrag führt zu WP-Assistent an einem anderen Ort.</span>
+              <UButton to="/agenten" color="neutral" variant="outline" icon="i-lucide-plug">
+                Verbindung erneuern
+              </UButton>
+            </li>
+            <li v-if="noAgent" class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-2.5">
               <span class="min-w-0 flex-1 basis-80">Noch kennt kein Agent deine Seiten.</span>
               <UButton to="/agenten" color="neutral" variant="outline" icon="i-lucide-plug">
                 Agent verbinden
