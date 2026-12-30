@@ -10,7 +10,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { resolvePaths } from '../src/paths.js';
 import { findService } from '../src/service.js';
-import { instance, keyring, program } from './setup.js';
+import { activating, instance, keyring, program } from './setup.js';
 
 function startProgram(t: TestContext) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'p-'));
@@ -100,7 +100,7 @@ test('Claude installs a plugin and uploads a picture', async (t) => {
   assert.equal((await client.listTools()).tools.length, 5);
   assert.match(await call('list_sites', {}), /"test-2"/);
   assert.match(await call('wp_read', { site: 'test-3', args: ['option', 'get', 'blogname'] }), /Exit code: 0/);
-  assert.match(await call('wp_write', { site: 'test-2', args: ['plugin', 'install', 'contact-form-7', '--activate'] }), /Exit code: 0/);
+  assert.match(await activating(() => call('wp_write', { site: 'test-2', args: ['plugin', 'install', 'contact-form-7', '--activate'] })), /Exit code: 0/);
   assert.match(await call('wp_read', { site: 'test-2', args: ['plugin', 'get', 'contact-form-7', '--field=status'] }), /active/);
 
   // the service was restarted in between: the next call finds the new one
