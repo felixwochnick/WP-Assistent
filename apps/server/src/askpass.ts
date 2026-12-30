@@ -11,13 +11,13 @@ export interface AskpassTarget {
   site: string;
   user: string;
   host: string;
-  /**
-   * A file that is deleted with the answer: one connection gets the password once. Servers may offer two ways to ask for
-   * it, and a wrong password sent twice counts as two failed logins at the hosting provider.
-   */
+  /** A file that is deleted with the answer: one connection gets the password once. */
   ticket: string;
 }
 export const ASKPASS_ENV = 'WP_ASSISTANT_ASKPASS';
+
+/** Why ssh gets no answer; ssh.ts explains it. */
+export const REASONS = { question: 'other question', missing: 'no password stored', refused: 'password refused' } as const;
 
 /**
  * Is this the password question of exactly this server? ssh asks "user@host's password: " or, when the server words the
@@ -42,13 +42,17 @@ function take(ticket: string): boolean {
   }
 }
 
+/**
+ * Without an answer ssh has to be stopped (by main.ts), too: it would go on with an empty answer and with the next way to
+ * log in, and every one of those is a failed login at the hosting provider, which locks the address after a few of them.
+ */
 export async function runAskpass(prompt: string, env: NodeJS.ProcessEnv, keyring: Keyring): Promise<{ code: number; out: string; error: string }> {
   try {
     const target = JSON.parse(env[ASKPASS_ENV] ?? '') as AskpassTarget;
-    if (!answerFor(prompt, target)) return { code: 1, out: '', error: 'wp-assistant: this question is not answered automatically' };
+    if (!answerFor(prompt, target)) return { code: 1, out: '', error: `wp-assistant: ${REASONS.question}` };
     const password = await keyring.get(target.site);
-    if (password === null) return { code: 1, out: '', error: 'wp-assistant: no password stored' };
-    if (!take(target.ticket)) return { code: 1, out: '', error: '' };
+    if (password === null) return { code: 1, out: '', error: `wp-assistant: ${REASONS.missing}` };
+    if (!take(target.ticket)) return { code: 1, out: '', error: `wp-assistant: ${REASONS.refused}` };
     return { code: 0, out: `${password}\n`, error: '' };
   } catch (err) {
     return { code: 1, out: '', error: `wp-assistant: ${messageOf(err)}` };

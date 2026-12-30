@@ -2,7 +2,6 @@
  * Database backups before changes on live sites. They are kept on this computer, because on a hosting package nobody can
  * tell which folders of the server are public.
  */
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Transform, Writable } from 'node:stream';
@@ -22,7 +21,25 @@ export interface Backup {
 /** mariadb-dump and mysqldump write this only at the very end. */
 const COMPLETE = /-- Dump completed[^\n]*\s*$/;
 const TIMEOUT = 30 * 60_000;
-const ID = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
+/** Date and time (UTC) to the millisecond, so that sorting by id is sorting by age: 20261230-020027-123 */
+const ID = /^\d{8}-\d{6}-\d{3}$/;
+const idAt = (ms: number) => new Date(ms).toISOString().replace(/[-:Z]/g, '').replace(/[T.]/g, '-');
+
+/** Lets the dump through from its first line on: PHP warnings of the site stand before it and are not SQL. */
+function fromHeader(): Transform {
+  let waiting: Buffer | null = Buffer.alloc(0);
+  return new Transform({
+    transform(chunk: Buffer, _enc, done) {
+      if (!waiting) return done(null, chunk);
+      waiting = Buffer.concat([waiting, chunk]);
+      const start = /^(-- |\/\*)/m.exec(waiting.toString('latin1'))?.index;
+      if (start === undefined) return done(waiting.length > 1024 * 1024 ? new UserError('die Ausgabe ist kein Export einer Datenbank') : null);
+      const rest = waiting.subarray(start);
+      waiting = null;
+      done(null, rest);
+    },
+  });
+}
 
 /** Remembers the last bytes that pass through. */
 function tail(size = 512): Transform & { text(): string } {
@@ -69,14 +86,17 @@ export class Backups {
   /** Saves the database completely or throws. `spare`: a backup that must not be rotated out. */
   async create(site: Site, spare?: string): Promise<Backup> {
     fs.mkdirSync(this.folder(site.id), { recursive: true, mode: 0o700 });
-    const id = `${new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)}-${crypto.randomBytes(2).toString('hex')}`;
+    let now = Date.now();
+    while (fs.existsSync(this.file(site.id, idAt(now)))) now++;
+    const id = idAt(now);
     const file = this.file(site.id, id);
     const part = `${file}.part`;
     try {
+      const start = fromHeader();
       const end = tail();
-      const written = pipeline(end, zlib.createGzip(), fs.createWriteStream(part, { mode: 0o600 }));
+      const written = pipeline(start, end, zlib.createGzip(), fs.createWriteStream(part, { mode: 0o600 }));
       written.catch(() => {}); // reported below
-      const r = await this.wordpress.wp(site, ['db', 'export', '-'], { sink: end, timeoutMs: TIMEOUT });
+      const r = await this.wordpress.wp(site, ['db', 'export', '-'], { sink: start, timeoutMs: TIMEOUT });
       if (r.code !== 0) throw new UserError(lastLine(r));
       await written;
       if (!COMPLETE.test(end.text())) throw new UserError('der Export der Datenbank ist unvollständig');

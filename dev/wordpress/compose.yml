@@ -26,6 +26,7 @@ services:
     ports:
       - "127.0.0.1:${WPA_HTTP_PORT:-8089}:80"
       - "127.0.0.1:${WPA_SSH_PORT:-2289}:22"
+      - "127.0.0.1:${WPA_KBD_SSH_PORT:-2291}:2222"
     environment:
       WPA_PASSWORD: ${WPA_PASSWORD:?}
       WPA_PUBLIC_KEY: ${WPA_PUBLIC_KEY:?}

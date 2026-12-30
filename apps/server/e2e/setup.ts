@@ -14,7 +14,8 @@ interface Access { host: string; port: number; user: string; keyFile: string }
 export interface Instance {
   url: string;
   wpPath: string;
-  site: Access & { password: string };
+  /** kbdPort: here the server words the password question itself (keyboard-interactive). */
+  site: Access & { kbdPort: number; password: string };
   dockerHost: Access & { container: string };
 }
 if (!process.env.WPA_INSTANCE) throw new Error('start the tests with: pnpm test:e2e');

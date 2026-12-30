@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { SshError } from '../src/ssh.js';
-import { dockerSite, instance, keyring, keySite, passwordSite, setup } from './setup.js';
+import { dockerSite, inContainer, instance, keyring, keySite, passwordSite, setup } from './setup.js';
 
 const problem = (p: string) => (err: unknown) => err instanceof SshError && err.problem === p;
 const T = { timeoutMs: 30_000 };
@@ -79,6 +79,32 @@ test('a wrong password is tried once and explained', async (t) => {
   const started = Date.now();
   await assert.rejects(assistant.ssh.exec(site, ['true'], T), (err: Error) => problem('login')(err) && /Passwort abgelehnt/.test(err.message) && !err.message.includes('falsch-falsch'));
   assert.ok(Date.now() - started < 20_000);
+});
+
+test('a server that words the password question itself gets the password, too', async (t) => {
+  const { assistant, add } = setup(t);
+  const site = passwordSite('kbd');
+  site.ssh.port = instance.site.kbdPort;
+  await add(site);
+  await keyring.set(site.id, instance.site.password);
+  assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), 'www-data');
+});
+
+test('one wrong password is one failed login at the server, a missing one is none', async (t) => {
+  const { assistant, add } = setup(t);
+  for (const port of [instance.site.port, instance.site.kbdPort]) {
+    // a user of its own, because the other tests log in at the same time; for ssh it makes no difference that there is none
+    const user = `u${crypto.randomBytes(4).toString('hex')}`;
+    const site = passwordSite(user);
+    Object.assign(site.ssh, { port, user });
+    await add(site);
+    const failed = () => inContainer('sh', '-c', 'cat /var/log/sshd-*.log').split('\n').filter((l) => l.startsWith('Failed ') && l.includes(` ${user} `)).length;
+    await assert.rejects(assistant.ssh.exec(site, ['true'], T), /kein Passwort/);
+    assert.equal(failed(), 0, `port ${port}`);
+    await keyring.set(site.id, 'falsch');
+    await assert.rejects(assistant.ssh.exec(site, ['true'], T), /Passwort abgelehnt/);
+    assert.equal(failed(), 1, `port ${port}`);
+  }
 });
 
 test('unreachable servers are explained', async (t) => {
