@@ -42,8 +42,8 @@ export async function openWindow() {
     check() {
       if (problems.length) throw new Error(problems.splice(0).join('\n'));
     },
-    /** init: a function that runs in the page before everything else */
-    async page({ scenario = 'ready', route = '/', width = 1040, height = 740, dark = false, init, arg } = {}) {
+    /** invoke(command, args): answers instead of the Rust side of the app; without it the simulated backend does */
+    async page({ scenario = 'ready', route = '/', width = 1040, height = 740, dark = false, invoke } = {}) {
       const context = await browser.newContext({ viewport: { width, height }, colorScheme: dark ? 'dark' : 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce' });
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
@@ -51,7 +51,10 @@ export async function openWindow() {
       page.on('request', (r) => { if (!r.url().startsWith(`${base}/`) && !r.url().startsWith('data:')) problems.push(`${where()}: request to ${r.url()}`); });
       page.on('pageerror', (e) => problems.push(`${where()}: ${e.stack ?? e}`));
       page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push(`${where()}: ${m.text()}`); });
-      if (init) await page.addInitScript(init, arg);
+      if (invoke) {
+        await page.exposeFunction('answerInvoke', invoke);
+        await page.addInitScript(() => { window.__TAURI_INTERNALS__ = { invoke: (command, args) => window.answerInvoke(command, args ?? {}), transformCallback: () => 0 }; });
+      }
       await page.goto(`${base}/?scenario=${scenario}#${route}`);
       return page;
     },

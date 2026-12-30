@@ -1,45 +1,11 @@
 /** The way through the window: `wp-assistant --app` as the desktop app starts it. Puts the database back ("alone-"). */
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import readline from 'node:readline';
-import { test, type TestContext } from 'node:test';
-import type { ActionInput, ActionName, ActionOutput, Answer } from '../src/api.js';
+import { test } from 'node:test';
+import { startApp } from './app.js';
 import { instance, keyring, program } from './setup.js';
-
-async function startApp(t: TestContext) {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'a-'));
-  const secret = crypto.randomBytes(24).toString('hex');
-  const child = spawn(program[0]!, [...program.slice(1), '--app'], { env: { ...process.env, WP_ASSISTANT_HOME: home, WP_ASSISTANT_UI_SECRET: secret }, stdio: ['pipe', 'pipe', 'inherit'] });
-  const exit = new Promise<number | null>((resolve) => child.once('exit', resolve));
-  const quit = () => {
-    child.stdin.end();
-    return exit;
-  };
-  t.after(async () => {
-    await quit();
-    fs.rmSync(home, { recursive: true, force: true });
-  });
-  const line = await readline.createInterface(child.stdout)[Symbol.asyncIterator]().next();
-  const { event, url } = JSON.parse(line.value as string) as { event: string; url: string };
-  assert.equal(event, 'ready');
-  let answers = '';
-  const ask = async <K extends ActionName>(action: K, input: ActionInput<K>) => {
-    const res = await fetch(`${url}/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wp-assistant-secret': secret }, body: JSON.stringify(input ?? {}) });
-    const text = await res.text();
-    answers += text;
-    return JSON.parse(text) as Answer<ActionOutput<K>>;
-  };
-  const value = async <K extends ActionName>(action: K, input: ActionInput<K>): Promise<ActionOutput<K>> => {
-    const r = await ask(action, input);
-    if (!r.ok) throw new Error(`${action}: ${r.error}`);
-    return r.value;
-  };
-  return { home, ask, value, quit, answers: () => answers };
-}
 
 const { site: direct, dockerHost: host } = instance;
 
