@@ -4,6 +4,7 @@
  *
  *   node dev/wordpress/instance.mjs up      start, install WordPress, print the access data as JSON
  *   node dev/wordpress/instance.mjs down    remove containers, network and access data
+ *   node dev/wordpress/instance.mjs inside  the access data for a container in the network wp-assistant-dev_default
  *
  * Password and key are made anew by every `up` and stay in a folder of the system's temporary directory.
  */
@@ -105,8 +106,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const command = process.argv[2];
   if (command === 'up') console.log(JSON.stringify(await up(), null, 2));
   else if (command === 'down') await down();
-  else {
-    console.error('usage: instance.mjs up | down');
+  else if (command === 'inside') {
+    const instance = await running();
+    if (!instance) process.exit(1);
+    Object.assign(instance.site, { host: SITE, port: 22, kbdPort: 2222 });
+    Object.assign(instance.dockerHost, { host: 'wp-assistant-dev-host', port: 22 });
+    console.log(JSON.stringify(instance));
+  } else {
+    console.error('usage: instance.mjs up | down | inside');
     process.exit(2);
   }
 }

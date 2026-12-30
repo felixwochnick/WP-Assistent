@@ -44,3 +44,69 @@ jobs:
       - run: pnpm test:e2e
         env:
           WPA_PROGRAM: ${{ github.workspace }}/dist/companion/wp-assistant
+
+  # The window in a browser: with a simulated service, then with the real one and a real WordPress.
+  window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-tools dbus openssh-client
+      - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server' --filter '@wp-assistant/desktop'
+      - run: pnpm build:window
+      - run: pnpm test:window
+      - run: pnpm test:e2e window
+
+  # The packages, installed and used on a virtual screen. release.yml publishes exactly these files.
+  packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-22.04, name: linux-x64 }
+          - { os: ubuntu-22.04-arm, name: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      # The same as in dev/desktop/Dockerfile
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf xdg-utils \
+            xvfb dbus webkit2gtk-driver gnome-keyring libsecret-tools openssh-client
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: apps/desktop/src-tauri }
+      - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server' --filter '@wp-assistant/desktop'
+      - name: Rust
+        run: |
+          rustup component add clippy rustfmt
+          node scripts/build-desktop.mjs --stub
+          cd apps/desktop/src-tauri
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - run: pnpm build:desktop
+      - name: Use the installed app
+        run: dev/desktop/test.sh
+        env:
+          WPA_SHOTS: ${{ runner.temp }}/shots
+      - name: Collect
+        run: |
+          mkdir -p upload
+          cp LICENSE README.md dist/companion/
+          tar -C dist/companion -czf "upload/wp-assistant-$(node -p "require('./package.json').version")-${{ matrix.name }}.tar.gz" wp-assistant LICENSE README.md THIRD-PARTY-LICENSES.txt
+          cp apps/desktop/src-tauri/target/release/bundle/deb/*.deb apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage upload/
+      - uses: actions/upload-artifact@v4
+        with: { name: 'package-${{ matrix.name }}', path: upload/*, retention-days: 7, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'screenshots-${{ matrix.name }}', path: '${{ runner.temp }}/shots', retention-days: 7 }
