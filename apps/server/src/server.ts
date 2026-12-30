@@ -28,6 +28,12 @@ export function localServer(): FastifyInstance {
   return app;
 }
 
+/** Answers what is running, then ends: connections kept open for further requests would delay that by seconds. */
+export async function closeServer(app: FastifyInstance): Promise<void> {
+  const timer = setInterval(() => app.server.closeIdleConnections(), 50);
+  await app.close().finally(() => clearInterval(timer));
+}
+
 export function buildServer({ assistant, token }: ServerOptions): FastifyInstance {
   const app = localServer();
 

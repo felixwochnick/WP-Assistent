@@ -10,7 +10,7 @@ import type { Assistant } from './assistant.js';
 import { UserError } from './errors.js';
 import { tryLock } from './lock.js';
 import { writeFileAtomic, type Paths } from './paths.js';
-import { buildServer } from './server.js';
+import { buildServer, closeServer } from './server.js';
 
 export interface ServiceAddress {
   url: string;
@@ -71,7 +71,7 @@ export async function startService(paths: Paths, assistant: Assistant, opts: { i
       (stopping ??= (async () => {
         clearInterval(timer);
         fs.rmSync(addressFile(paths), { force: true });
-        await app.close();
+        await closeServer(app);
         await assistant.settled(); // a change goes on when the one who asked for it is gone
         for (const site of assistant.config.read().sites) await assistant.ssh.close(site);
         unlock();

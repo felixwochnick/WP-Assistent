@@ -18,7 +18,7 @@ import { messageOf, UserError } from './errors.js';
 import type { Keyring } from './keyring.js';
 import { launcher } from './launch.js';
 import type { Paths } from './paths.js';
-import { localServer, sameSecret } from './server.js';
+import { closeServer, localServer, sameSecret } from './server.js';
 import { AlreadyRunning, findService, startService, type Service } from './service.js';
 import { VERSION } from './version.js';
 
@@ -107,6 +107,6 @@ export async function runApp({ paths, assistant, keyring, secret, input, emit }:
 
   await closed;
   setTimeout(() => process.exit(1), MAX_FINISH).unref();
-  await Promise.all([keeper.stop(), app.close().then(() => assistant.settled())]);
+  await Promise.all([keeper.stop(), closeServer(app).then(() => assistant.settled())]);
   await api.close();
 }
