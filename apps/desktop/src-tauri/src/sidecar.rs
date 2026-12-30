@@ -119,7 +119,18 @@ pub fn sidecar_path() -> PathBuf {
 /// The command that starts this app: the AppImage file itself (its mount point changes with every start), otherwise this
 /// executable.
 pub fn app_launch_path() -> PathBuf {
-    std::env::var_os("APPIMAGE").map_or_else(|| std::env::current_exe().unwrap_or_default(), PathBuf::from)
+    let exe = std::env::current_exe().unwrap_or_default();
+    own_appimage(&exe, std::env::var_os("APPDIR"), std::env::var_os("APPIMAGE")).unwrap_or(exe)
+}
+
+/// The AppImage that this executable lies in. Programs inherit these variables: started from the AppImage of another
+/// program (a terminal, Claude Desktop), they name that one.
+fn own_appimage(exe: &Path, appdir: Option<OsString>, appimage: Option<OsString>) -> Option<PathBuf> {
+    let appdir = PathBuf::from(appdir.filter(|d| !d.is_empty())?);
+    // The executable is known by its real path, the folder may be given through a link (/tmp).
+    let appdir = appdir.canonicalize().unwrap_or(appdir);
+    let appimage = appimage.filter(|f| !f.is_empty())?;
+    exe.starts_with(appdir).then(|| appimage.into())
 }
 
 /// An AppImage adds its own folders to variables such as LD_LIBRARY_PATH. The service starts programs of the system (ssh,
@@ -421,6 +432,49 @@ mod tests {
         );
         assert!(system_env(vars(), None).is_empty());
         assert!(system_env(vars(), Some(OsStr::new("/"))).is_empty());
+    }
+
+    #[test]
+    fn only_the_appimage_of_this_program_counts() {
+        let image = |exe: &str, appdir: Option<&str>, appimage: Option<&str>| {
+            own_appimage(Path::new(exe), appdir.map(Into::into), appimage.map(Into::into))
+        };
+        let file = "/home/x/WP-Assistent.AppImage";
+        assert_eq!(
+            image(
+                "/tmp/.mount_x/usr/bin/wp-assistant-app",
+                Some("/tmp/.mount_x"),
+                Some(file)
+            ),
+            Some(file.into())
+        );
+        // started from the AppImage of another program
+        let other = "/home/x/Terminal.AppImage";
+        assert_eq!(
+            image("/usr/bin/wp-assistant-app", Some("/tmp/.mount_y"), Some(other)),
+            None
+        );
+        assert_eq!(
+            image(
+                "/tmp/.mount_y2/usr/bin/wp-assistant-app",
+                Some("/tmp/.mount_y"),
+                Some(other)
+            ),
+            None
+        );
+        assert_eq!(image("/usr/bin/wp-assistant-app", None, Some(other)), None);
+        assert_eq!(image("/usr/bin/wp-assistant-app", Some(""), Some(other)), None);
+        assert_eq!(image("/usr/bin/wp-assistant-app", None, None), None);
+        // the folder is given through a link
+        let dir = std::env::temp_dir().join(format!("wpa-link-{}", random_secret()));
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        let exe = dir.canonicalize().unwrap().join("real/usr/bin/app");
+        assert_eq!(
+            image(exe.to_str().unwrap(), dir.join("link").to_str(), Some(file)),
+            Some(file.into())
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
