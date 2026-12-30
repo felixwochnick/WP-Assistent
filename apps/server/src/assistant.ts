@@ -7,6 +7,7 @@ import { Backups, type Backup } from './backup.js';
 import { ConfigStore, type Site } from './config.js';
 import { messageOf, UserError } from './errors.js';
 import { Journal } from './journal.js';
+import { waitForLock } from './lock.js';
 import { listMedia, openLocal, openRemote, type Media, type MediaFile } from './media.js';
 import type { Paths } from './paths.js';
 import { checkArgs } from './policy.js';
@@ -175,9 +176,18 @@ export class Assistant {
     });
   }
 
-  /** One change at a time per site, in the order they came. */
+  /** One change at a time per site, in the order they came; other programs (command line) wait as well. */
   private exclusive<T>(siteId: string, action: () => Promise<T>): Promise<T> {
-    const next = (this.queue.get(siteId) ?? Promise.resolve()).then(action, action);
+    const locked = async () => {
+      const release = await waitForLock(path.join(this.opts.paths.runtime, `site-${siteId}.lock`), WRITE_TIMEOUT);
+      if (!release) throw new UserError('Another change of this site is still running. Try again later.');
+      try {
+        return await action();
+      } finally {
+        release();
+      }
+    };
+    const next = (this.queue.get(siteId) ?? Promise.resolve()).then(locked, locked);
     this.queue.set(siteId, next.catch(() => {}));
     return next;
   }

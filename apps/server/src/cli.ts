@@ -1,10 +1,6 @@
-import { runAskpass } from './askpass.js';
-import { systemKeyring } from './keyring.js';
+#!/usr/bin/env node
+import { main } from './main.js';
 
-const [command, ...rest] = process.argv.slice(2);
-if (command === 'askpass') {
-  const r = await runAskpass(rest[0] ?? '', process.env, systemKeyring());
-  if (r.error) process.stderr.write(`${r.error}\n`);
-  process.stdout.write(r.out);
-  process.exitCode = r.code;
-}
+void main(process.argv.slice(2)).then((code) => {
+  if (code >= 0) process.exit(code);
+});

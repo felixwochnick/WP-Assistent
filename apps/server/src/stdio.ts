@@ -1,0 +1,106 @@
+/**
+ * `wp-assistant mcp-stdio`: what Claude Desktop starts. It passes every tool call on to the local service and starts the
+ * service when it is not running. Standard output carries MCP messages only.
+ */
+import { spawn } from 'node:child_process';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { McpServer, type CallToolResult, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
+import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { messageOf } from './errors.js';
+import type { Paths } from './paths.js';
+import { findService, type ServiceAddress } from './service.js';
+import { VERSION } from './version.js';
+
+/** Arguments are checked by the service. */
+function passthrough(schema: Record<string, unknown>): StandardSchemaWithJSON<Record<string, unknown>> {
+  return {
+    '~standard': {
+      version: 1,
+      vendor: 'wp-assistant',
+      validate: (value: unknown) => ({ value: (value ?? {}) as Record<string, unknown> }),
+      jsonSchema: { input: () => schema, output: () => schema },
+    },
+  };
+}
+
+export async function ensureService(paths: Paths, start: readonly string[]): Promise<ServiceAddress> {
+  const running = await findService(paths);
+  if (running) return running;
+  const [command, ...args] = start;
+  const child = spawn(command!, args, { detached: true, stdio: 'ignore', windowsHide: true });
+  let failure = '';
+  child.on('error', (err) => (failure = err.message));
+  child.unref();
+  for (let i = 0; i < 150 && !failure; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    const address = await findService(paths);
+    if (address) return address;
+  }
+  throw new Error(`The local service of WP-Assistent did not start${failure ? `: ${failure}` : ''}.`);
+}
+
+/** Longer than the longest command (15 minutes) plus its backup. */
+const CALL_TIMEOUT = 50 * 60_000;
+
+/** A connection to the service that is made again when the service was restarted in between. */
+class Connection {
+  private client: Promise<Client> | undefined;
+  /** The service the client is connected to; every start of the service has its own token. */
+  private token = '';
+
+  constructor(private readonly paths: Paths, private readonly start: readonly string[]) {}
+
+  get(): Promise<Client> {
+    return (this.client ??= this.connect().catch((err) => {
+      this.client = undefined;
+      throw err;
+    }));
+  }
+
+  private async connect(): Promise<Client> {
+    const service = await ensureService(this.paths, this.start);
+    this.token = service.token;
+    const client = new Client({ name: 'wp-assistant-stdio', version: VERSION });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${service.url}/mcp`), { requestInit: { headers: { authorization: `Bearer ${service.token}` } } }));
+    return client;
+  }
+
+  async call(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+    // Checked before the call: after a failed call nobody knows whether the change was made, so it is never repeated.
+    if ((await findService(this.paths))?.token !== this.token) this.client = undefined;
+    const client = await this.get();
+    try {
+      return (await client.callTool({ name, arguments: args }, { timeout: CALL_TIMEOUT })) as CallToolResult;
+    } catch (err) {
+      this.client = undefined;
+      throw err;
+    }
+  }
+}
+
+export async function runStdio(paths: Paths, start: readonly string[]): Promise<void> {
+  const connection = new Connection(paths, start);
+  const client = await connection.get();
+  const { tools } = await client.listTools();
+  const instructions = client.getInstructions() ?? '';
+  serveStdio(
+    () => {
+      const server = new McpServer({ name: 'wp-assistant', title: 'WP-Assistent', version: VERSION }, { instructions });
+      for (const t of tools) {
+        server.registerTool(
+          t.name,
+          { title: t.title ?? t.name, description: t.description ?? '', inputSchema: passthrough(t.inputSchema as Record<string, unknown>), ...(t.annotations ? { annotations: t.annotations } : {}) },
+          async (args: Record<string, unknown>) => {
+            try {
+              return await connection.call(t.name, args);
+            } catch (err) {
+              return { content: [{ type: 'text', text: `WP-Assistent did not answer (${messageOf(err)}). Check with wp_read whether a change was made before you repeat it.` }], isError: true };
+            }
+          },
+        );
+      }
+      return server;
+    },
+    { onerror: (err) => process.stderr.write(`mcp-stdio: ${err.message}\n`) },
+  );
+}
