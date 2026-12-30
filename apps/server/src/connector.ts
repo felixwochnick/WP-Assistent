@@ -6,8 +6,9 @@
  *   finish    check WordPress and save the site
  *   abort     forget the password when the person stops in between
  */
+import type { z } from 'zod';
 import type { Assistant } from './assistant.js';
-import { newSite, type Site, type SiteInput } from './config.js';
+import { newSite, siteSchema, type Site, type SiteInput } from './config.js';
 import { UserError } from './errors.js';
 import type { Keyring } from './keyring.js';
 import type { HostKey, Login } from './ssh.js';
@@ -18,8 +19,24 @@ export interface LoginResult extends Found {
   containers: { name: string; image: string }[];
 }
 
+/** Names of what the person typed, for messages. */
+const FIELDS: Record<string, string> = {
+  name: 'der Name', host: 'der Server (nur sein Name oder seine Adresse, z. B. ssh.example.org)', port: 'der Port', user: 'der Benutzer', identityFile: 'die Schlüsseldatei',
+  path: 'der Ordner', command: 'das Programm', container: 'der Container',
+};
+
+/** Checks what was typed before anything happens with it. */
+export function typed<T>(schema: z.ZodType<T>, value: unknown): T {
+  const r = schema.safeParse(value);
+  if (r.success) return r.data;
+  const names = [...new Set(r.error.issues.map((i) => FIELDS[String(i.path.findLast((p) => typeof p === 'string'))] ?? 'eine Angabe'))];
+  throw new UserError(`Nicht gültig: ${names.join(', ')}.`);
+}
+
 export class Connector {
   private readonly keys = new Map<string, HostKey>();
+  /** The owners of the WordPress folders that were found, per new site. */
+  private readonly owners = new Map<string, Found['installations']>();
 
   constructor(private readonly assistant: Assistant, private readonly keyring: Keyring) {}
 
@@ -28,9 +45,12 @@ export class Connector {
     const base =
       name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFKD')
         .replace(/[^a-z0-9]+/g, '-').slice(0, 34).replace(/^-+|-+$/g, '') || 'seite';
-    const taken = new Set(this.assistant.config.read().sites.map((s) => s.id));
+    const { config, backups } = this.assistant;
+    const sites = new Set(config.read().sites.map((s) => s.id));
+    // Backups of a removed site must never be put back on another one.
+    const taken = (id: string) => sites.has(id) || backups.list(id).length > 0;
     let id = base;
-    for (let i = 2; taken.has(id); i++) id = `${base}-${i}`;
+    for (let i = 2; taken(id); i++) id = `${base}-${i}`;
     return id;
   }
 
@@ -39,6 +59,7 @@ export class Connector {
   }
 
   async scan(login: Login): Promise<HostKey> {
+    typed(siteSchema.pick({ id: true, ssh: true }), login);
     this.isNew(login.id);
     const key = await this.assistant.ssh.scanHostKey(login);
     this.keys.set(login.id, key);
@@ -59,6 +80,7 @@ export class Connector {
       await ssh.close(login); // no connection from an earlier attempt with other data
       await wordpress.checkShell(login);
       const found = await wordpress.find(login);
+      this.owners.set(login.id, found.installations);
       const docker = found.docker[0];
       return { ...found, containers: docker ? await wordpress.containers(login, docker).catch(() => []) : [] };
     } catch (err) {
@@ -67,16 +89,25 @@ export class Connector {
     }
   }
 
-  look(login: Login, docker: NonNullable<Site['docker']>): Promise<Found> {
-    return this.assistant.wordpress.find({ ...login, docker });
+  async look(login: Login, docker: NonNullable<Site['docker']>): Promise<Found> {
+    const found = await this.assistant.wordpress.find({ ...login, docker });
+    this.owners.set(login.id, found.installations);
+    return found;
   }
 
   async finish(input: SiteInput): Promise<{ site: Site; check: SiteCheck }> {
     this.isNew(input.id);
-    const site = newSite(input);
+    const folder = input.wp.path.replace(/(?<=.)\/+$/, '');
+    // Inside a container WP-CLI runs as the owner of the files, so that new files belong to the web server as well.
+    const owner = this.owners.get(input.id)?.find((i) => i.path === folder)?.owner;
+    const user = owner && owner !== 'root' && owner !== 'UNKNOWN' ? { user: owner } : {};
+    const complete = { ...input, wp: { ...input.wp, path: folder }, ...(input.docker ? { docker: { ...user, ...input.docker } } : {}) };
+    typed(siteSchema.omit({ access: true }), complete);
+    const site = newSite(complete);
     const check = await this.assistant.wordpress.check(site);
     this.assistant.config.update((c) => c.sites.push(site));
     this.keys.delete(site.id);
+    this.owners.delete(site.id);
     return { site, check };
   }
 
@@ -84,6 +115,17 @@ export class Connector {
     if (this.assistant.config.read().sites.some((s) => s.id === login.id)) return;
     await this.assistant.ssh.close(login);
     if (login.ssh.auth === 'password') await this.keyring.delete(login.id).catch(() => {});
+  }
+
+  /** Classifies a site again. As a live site it starts read-only, like a new one. */
+  setKind(siteId: string, kind: Site['kind']): Site {
+    this.assistant.config.site(siteId);
+    this.assistant.config.update((c) => {
+      const site = c.sites.find((s) => s.id === siteId)!;
+      if (kind === 'live' && site.kind !== 'live') site.access = 'read';
+      site.kind = kind;
+    });
+    return this.assistant.config.site(siteId);
   }
 
   /** Confirms the new key of a server that was set up again. */

@@ -106,7 +106,8 @@ Claude Desktop ──stdio──► wp-assistant mcp-stdio ──► lokaler Die
   bei der Anmeldung über ein Hilfsprogramm der App (`SSH_ASKPASS`). Es steht nie in der Konfiguration, im Protokoll, in
   einer Befehlszeile oder in einer Antwort an Claude.
 - Das Hilfsprogramm antwortet nur auf die Passwortfrage genau des Servers, zu dem das Passwort gehört. Pro Verbindung
-  gibt es einen Versuch, damit ein falsches Passwort nicht zur Sperre beim Hoster führt.
+  gibt es einen Versuch, damit ein falsches Passwort nicht zur Sperre beim Hoster führt. Danach beendet das
+  Hilfsprogramm `ssh`, das sonst mit leerer Antwort und dem nächsten Verfahren weitermachen würde.
 - Ein unbekannter Server wird nie stillschweigend akzeptiert. Der Fingerabdruck wird angezeigt und bestätigt. Ändert er
   sich später, bricht die Verbindung ab.
 - Zwei Arten von Seiten: WP-CLI direkt auf dem Server oder in einem Docker-Container. Der Assistent sucht die Pfade von
@@ -158,6 +159,11 @@ Hosters lädt dann beliebige Adressen.
 **Grenzen, die bleiben:**
 - `wp_write` kann beliebigen PHP-Code ausführen (`wp eval`). Das ist für die volle Einrichtung gewollt. Es reicht so weit
   wie die Rechte des SSH-Benutzers, bei einem Hosting-Paket also womöglich bis zu weiteren Seiten im selben Paket.
+- `wp_read` zeigt keine Passwort-Hashes, Sitzungen und Anwendungspasswörter von Benutzern. Zugangsdaten, die Plugins in
+  Einstellungen ablegen (z. B. für den Mailversand), kann es zeigen.
+- Claude Code darf je nach Einstellung selbst Befehle auf dem Rechner ausführen, also auch die Befehlszeile dieser App und
+  damit die Zugriffsstufe ändern. Dagegen hilft nur, ihm Befehle mit `wp-assistant` nicht dauerhaft zu erlauben. Claude
+  Desktop hat keine solche Shell.
 - Was Claude liest, geht an Anthropic. Bei echten Seiten können das personenbezogene Daten sein, z. B. Benutzer oder
   Bestellungen. Vor dem Einsatz auf Kundenseiten muss das geklärt sein.
 - Eine Datenbank-Sicherung stellt gelöschte Dateien nicht wieder her und entfernt hochgeladene nicht. Tabellen, die erst
@@ -210,4 +216,12 @@ Von Claude getroffen, weil sie offen waren. Bitte beim Lesen prüfen:
   lesbar), nicht auf dem Server. Bei Hosting-Paketen ist oft nicht erkennbar, welcher Ordner öffentlich ist.
 - **`config get` gehört nicht zu `wp_read`**, weil es das Datenbank-Passwort und die Sicherheitsschlüssel ausgibt.
 - **`list_media_files`** kam dazu, damit Claude weiß, welche Dateien es gibt.
+- **Test oder Echt wird immer gefragt**, wenn es nicht angegeben ist. Ohne klares Ja gilt eine Seite als echt. Wer sie
+  später als echt einordnet, stellt sie damit wieder auf „Nur lesen“.
+- **Eine neue Seite bekommt nie den Namen einer getrennten, von der es noch Sicherungen gibt.** Sonst ließen sich die
+  Sicherungen der einen Seite auf die andere zurückspielen.
+- **Eine neuere Version löst einen laufenden älteren Dienst ab.** Laufende Änderungen macht der alte noch fertig.
+- **Claude Desktop reicht nur wenige Umgebungsvariablen weiter.** Das Programm ergänzt die Adresse des Schlüsselbunds und
+  des SSH-Agenten selbst aus der Sitzung.
+- **Ein Pre-Release gibt es nur, wenn alle Tests bestanden sind**, auch die gegen WordPress in Docker.
 - **Der Dienst prüft beim Verbinden, ob die Shell des Servers die Maskierung versteht**, und lehnt sonst ab.

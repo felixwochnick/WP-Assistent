@@ -1,19 +1,23 @@
 /** Which WP-CLI arguments are allowed for reading and for changing a site. */
 import { UserError } from './errors.js';
+import { quote } from './quote.js';
 
 /** Global options that lead WP-CLI to another site or server ("blog" is an old name of "url"). */
 const REDIRECTS = new Set(['ssh', 'ssh-args', 'http', 'path', 'url', 'blog', 'alias']);
 /** Options that run code or ask for input. */
 const NOT_FOR_READING = new Set(['exec', 'require', 'prompt']);
 
-/** Commands that only read. `config get` is missing on purpose: it prints the database password and the secret keys. */
+/**
+ * Commands that only read. Missing on purpose: `config get` prints the database password and the secret keys, `db search`
+ * finds password hashes and sessions in the tables of the users.
+ */
 const READ_COMMANDS = new Set(
   `
   cli info, cli version, cli cmd-dump,
   comment count, comment get, comment list, comment status, comment meta get, comment meta list,
   core check-update, core is-installed, core verify-checksums, core version,
   cron event list, cron schedule list,
-  db prefix, db search, db size, db tables,
+  db prefix, db size, db tables,
   help,
   language core list, language plugin list, language theme list,
   maintenance-mode is-active, maintenance-mode status,
@@ -36,8 +40,11 @@ const READ_COMMANDS = new Set(
     .map((s) => s.trim()),
 );
 
-/** One argument has to fit into the 128 KB that Linux allows. */
-const MAX_ARG = 100_000;
+/** The whole command is one argument for ssh, and Linux allows 128 KB. The rest is for the way to WP-CLI on the server. */
+const MAX_LINE = 120_000;
+
+/** What `user get` and `user list` may show: not the password hash and the key for a new password. */
+const USER_FIELDS = new Set('id login nicename email url registered status display_name roles first_name last_name nickname locale spam deleted'.split(' '));
 
 /** Name of an option as WP-CLI reads it ("--no-url" also sets "url"), null for a plain argument. */
 function optionName(arg: string): string | null {
@@ -58,8 +65,8 @@ export function isReadCommand(args: readonly string[]): boolean {
 
 /** Throws a UserError when the arguments are not allowed. */
 export function checkArgs(args: readonly string[], mode: 'read' | 'write'): void {
+  if (Buffer.byteLength(quote(args)) > MAX_LINE) throw new UserError('The command is too long. Pass long content through stdin (wp_write) and use "-" in its place.');
   for (const arg of args) {
-    if (arg.length > MAX_ARG) throw new UserError('An argument is too long. Pass long content through stdin (wp_write) and use "-" in its place.');
     const name = optionName(arg);
     if (name === null) continue;
     if (REDIRECTS.has(name)) throw new UserError(`The option --${name} is not allowed: the site is chosen with the "site" parameter.`);
@@ -70,20 +77,46 @@ export function checkArgs(args: readonly string[], mode: 'read' | 'write'): void
   if (command[0]!.startsWith('@')) throw new UserError('WP-CLI aliases (@name) are not allowed: the site is chosen with the "site" parameter.');
   if (mode === 'write') return;
   if (!isReadCommand(args)) throw new UserError(`"wp ${command.slice(0, 3).join(' ')}" is not one of the reading commands. Use wp_write if the user wants it.`);
-  if (args.some((a) => /user_pass|user_activation_key|session_tokens/.test(a))) throw new UserError('wp_read does not return password hashes or sessions.');
+  if (command[0] === 'user') checkUserFields(args, command);
 }
 
-const SECRET = /pass|secret|token|api_?key|private|license|auth|credential|salt/i;
+function checkUserFields(args: readonly string[], command: readonly string[]): void {
+  const values = (...names: string[]) => args.flatMap((a) => (names.includes(optionName(a) ?? '') ? a.slice(a.indexOf('=') + 1).split(',') : [])).map((v) => v.trim());
+  const fields = values('field', 'fields');
+  if (command[1] === 'get' || command[1] === 'list') {
+    const other = fields.filter((f) => !USER_FIELDS.has(f.toLowerCase().replace(/^user_/, '')));
+    if (other.length) throw new UserError(`wp_read does not show ${other.join(', ')} of users. Allowed: ${[...USER_FIELDS].join(', ')}.`);
+  }
+  if (command[1] === 'meta') {
+    const keys = command[2] === 'list' ? values('keys') : command.slice(4);
+    if (!keys.length) throw new UserError('Name the values that you need: ["user", "meta", "list", "1", "--keys=nickname,description"]. The complete list contains sessions and application passwords.');
+    if (keys.some((k) => SECRET.test(k))) throw new UserError('wp_read does not show passwords, keys or sessions of users.');
+  }
+}
+
+/** Names of values that nobody should see. */
+const SECRET = /pass|pwd|secret|token|session|private|licen[cs]e|auth(?!or)|credential|salt|nonce|api_?key|(^|[^a-z])key$|[a-z]Key$/i;
+
+/** Settings of plugins are often one JSON value: the names in it stay, secret values do not. */
+function maskJson(text: string): string {
+  if (!/^\s*[[{]/.test(text)) return text;
+  try {
+    return JSON.stringify(JSON.parse(text), (name, value: unknown) => (SECRET.test(name) && value !== null && typeof value !== 'object' ? '***' : value));
+  } catch {
+    return SECRET.test(text) ? '***' : text;
+  }
+}
 
 /** The arguments as they may stand in the log. */
 export function maskSecrets(args: readonly string[]): string[] {
   let secretBefore = false;
   return args.map((arg) => {
     const option = /^(--[^=]+)=/s.exec(arg);
-    if (option) return SECRET.test(option[1]!) ? `${option[1]}=***` : arg;
+    if (option) return SECRET.test(option[1]!) ? `${option[1]}=***` : `${option[1]}=${maskJson(arg.slice(option[1]!.length + 1))}`;
     if (/^--/.test(arg)) return arg;
     if (secretBefore) return '***';
-    secretBefore = SECRET.test(arg);
-    return arg;
+    const masked = maskJson(arg);
+    secretBefore = masked === arg && SECRET.test(arg);
+    return masked;
   });
 }

@@ -1,35 +1,26 @@
-/** Lock files: the service and the command line are separate programs and may work on the same thing. */
-import fs from 'node:fs';
+/**
+ * Locks between programs: the service and the command line are separate and may work on the same thing.
+ *
+ * A lock is an open exclusive transaction in an empty SQLite file. The system gives it back when the program ends, however
+ * it ends, so nothing can be left over. The files stay: deleting them would let two programs in.
+ */
+import { DatabaseSync } from 'node:sqlite';
 
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'EPERM';
-  }
-}
+const BUSY = 5;
 
-/** Takes the lock and returns how to give it back, or null when another running program has it. */
+/** Takes the lock and returns how to give it back (keep that function), or null when somebody else has it. */
 export function tryLock(file: string): (() => void) | null {
-  for (let i = 0; i < 2; i++) {
-    try {
-      fs.writeFileSync(file, String(process.pid), { flag: 'wx', mode: 0o600 });
-      return () => fs.rmSync(file, { force: true });
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
-    }
-    let pid = 0;
-    try {
-      pid = Number(fs.readFileSync(file, 'utf8'));
-    } catch {
-      continue; // just given back
-    }
-    // An empty file belongs to a program that is writing its number right now.
-    if (!pid || alive(pid)) return null;
-    fs.rmSync(file, { force: true }); // left over from a crash
+  const db = new DatabaseSync(file, { timeout: 0 });
+  try {
+    db.exec('BEGIN EXCLUSIVE');
+  } catch (err) {
+    db.close();
+    if ((err as { errcode?: number }).errcode === BUSY) return null;
+    throw err;
   }
-  return null;
+  return () => {
+    if (db.isOpen) db.close();
+  };
 }
 
 export async function waitForLock(file: string, timeoutMs: number): Promise<(() => void) | null> {

@@ -8,7 +8,7 @@ import { tempDir } from './helpers.js';
 
 export const NASTY = [
   "a'b", '\\', "'\\'; touch pwned; '", "'; touch pwned; '", '$HOME', '$(touch pwned)', '`touch pwned`', '"', 'a\nb', 'ü – „x“', '', '-n', '*', '~',
-  '!!', '{a,b}', '(x)', '\\n', "a\\'b", '%s', '&& touch pwned', '| touch pwned', '> pwned', '#x', 'a b', '\t', "\\'", "''", '\\\\',
+  '!!', '{a,b}', '(x)', '\\n', "a\\'b", '%s', '&& touch pwned', '| touch pwned', '> pwned', '#x', 'a b', '\t', "\\'", "''", '\\\\', '=ls', '=nichtda', '%self', '%1', '--a==ls',
 ];
 
 for (const shell of ['sh', 'bash', 'zsh', 'fish']) {

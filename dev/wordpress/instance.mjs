@@ -22,6 +22,7 @@ const ports = {
   http: Number(process.env.WPA_HTTP_PORT || 8089),
   ssh: Number(process.env.WPA_SSH_PORT || 2289),
   host: Number(process.env.WPA_HOST_SSH_PORT || 2290),
+  kbd: Number(process.env.WPA_KBD_SSH_PORT || 2291),
 };
 const WP_PATH = '/var/www/html';
 const SITE = 'wp-assistant-dev-site';
@@ -76,7 +77,7 @@ export async function up() {
     source: source(),
     url,
     wpPath: WP_PATH,
-    site: { host: '127.0.0.1', port: ports.ssh, user: 'web', password, keyFile },
+    site: { host: '127.0.0.1', port: ports.ssh, kbdPort: ports.kbd, user: 'web', password, keyFile },
     dockerHost: { host: '127.0.0.1', port: ports.host, user: 'admin', keyFile, container: SITE },
   };
   fs.writeFileSync(path.join(state, 'instance.json'), JSON.stringify(instance, null, 2), { mode: 0o600 });
