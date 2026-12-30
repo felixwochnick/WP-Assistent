@@ -12,7 +12,7 @@ async function run() {
 </script>
 
 <template>
-  <UModal v-model:open="open" :title="title" :description="description" :dismissible="!working" :close="!working">
+  <UModal v-model:open="open" :title="title" :description="description" :dismissible="!working" :close="!working" :ui="{ title: '[overflow-wrap:anywhere]', description: '[overflow-wrap:anywhere]' }">
     <slot />
     <template v-if="$slots.body" #body>
       <slot name="body" />

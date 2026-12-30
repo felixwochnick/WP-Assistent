@@ -39,6 +39,7 @@ const result = await esbuild.build({
   platform: 'node',
   format: 'cjs',
   target: 'node24',
+  mainFields: ['module', 'main'], // jsonc-parser: its other variant loads its own files in a way that cannot be bundled
   legalComments: 'none', // the complete license texts are in THIRD-PARTY-LICENSES.txt
   logLevel: 'warning',
 });

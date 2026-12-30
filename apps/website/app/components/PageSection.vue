@@ -1,26 +1,23 @@
 <script setup lang="ts">
-// A section of the page: the heading on the left on wide screens, the content beside it.
-defineProps<{ id: string, title: string, text?: string, paper?: boolean }>()
+/**
+ * A section of the page. All sections share one grid with lines at 35 % and 65 % of the width: the introduction begins at
+ * the second line like the text at the top of the page.
+ */
+defineProps<{ id: string, title: string, text: string, ground?: 'muted' | 'band' }>()
 </script>
 
 <template>
-  <section :id="id" :aria-labelledby="`${id}-title`" class="py-14 lg:py-24" :class="paper && 'bg-(--paper)'">
-    <UContainer class="grid gap-x-14 gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-      <div class="self-start lg:sticky lg:top-[calc(var(--ui-header-height)+2rem)]">
-        <h2 :id="`${id}-title`" class="text-4xl leading-[1.05] lg:text-5xl">
+  <section :id="id" :aria-labelledby="`${id}-title`" class="py-16 lg:py-24" :class="{ 'bg-muted': ground === 'muted', 'band': ground === 'band' }">
+    <UContainer>
+      <div class="grid items-baseline gap-y-4 lg:grid-cols-[13fr_7fr]">
+        <h2 :id="`${id}-title`" class="lg:pr-15">
           {{ title }}
         </h2>
-        <p v-if="text" class="mt-4 max-w-[60ch] text-muted">
+        <p class="max-w-[60ch]">
           <RichText :text="text" />
         </p>
       </div>
-      <div class="min-w-0">
-        <slot />
-      </div>
-      <!-- Below both columns -->
-      <div v-if="$slots.wide" class="min-w-0 lg:col-span-2">
-        <slot name="wide" />
-      </div>
+      <slot />
     </UContainer>
   </section>
 </template>

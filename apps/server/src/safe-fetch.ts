@@ -1,5 +1,5 @@
 /**
- * Downloads a file from an address that Claude names (and that may come from a web page), without letting it reach the
+ * Downloads a file from an address that an agent names (and that may come from a web page), without letting it reach the
  * own network:
  *  - https only, also after a redirect; no user names in the address
  *  - the address is checked when the connection is made (own DNS lookup), so a name cannot change its target between a

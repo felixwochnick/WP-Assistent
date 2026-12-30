@@ -4,16 +4,19 @@ defineProps<{ number: number, title: string, state: 'later' | 'now' | 'done', la
 </script>
 
 <template>
-  <li class="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-4" :aria-current="state === 'now' ? 'step' : undefined">
+  <li class="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-4" :aria-current="state === 'now' ? 'step' : undefined">
     <div class="flex flex-col items-center" aria-hidden="true">
-      <span class="grid size-9 place-items-center rounded-lg font-display text-xl font-extrabold" :class="state === 'later' ? 'bg-elevated text-muted' : 'bg-signal-400 text-[#1b2022]'">
-        <UIcon v-if="state === 'done'" name="i-lucide-check" class="size-5" />
+      <span
+        class="grid size-7 place-items-center rounded-full text-xs font-semibold tabular-nums"
+        :class="{ now: 'bg-(--button) text-white', done: 'bg-(--chosen) text-(--link)', later: 'text-muted ring ring-inset ring-accented' }[state]"
+      >
+        <UIcon v-if="state === 'done'" name="i-lucide-check" class="size-4" />
         <template v-else>{{ number }}</template>
       </span>
-      <span v-if="!last" class="w-0.5 flex-1 bg-(--ui-border)" />
+      <span v-if="!last" class="my-1.5 w-px flex-1 bg-(--ui-border-accented)" />
     </div>
-    <div class="pb-8">
-      <h2 class="text-2xl leading-9" :class="state === 'later' && 'text-muted'">
+    <div class="pb-7">
+      <h2 class="text-[0.9375rem] leading-7" :class="state === 'later' && 'font-medium text-muted'">
         {{ title }}
       </h2>
       <p v-if="state === 'done'" class="[overflow-wrap:anywhere]">

@@ -1,6 +1,6 @@
-/** An error whose message may be shown to Claude and to the person: it says what to do and contains no secrets. */
+/** An error whose message may be shown to the agent and to the person: it says what to do and contains no secrets. */
 export class UserError extends Error {
-  /** `german`: for the person, when the message itself is written for Claude. */
+  /** `german`: for the person, when the message itself is written for the agent. */
   constructor(message: string, readonly german: string = message) {
     super(message);
     this.name = 'UserError';

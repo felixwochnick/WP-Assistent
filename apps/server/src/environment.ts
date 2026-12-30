@@ -26,7 +26,7 @@ const thisSession = (): Session => ({
   variables: (env) => execFileSync('systemctl', ['--user', 'show-environment'], { env, encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }),
 });
 
-/** For Claude's configuration: without these variables the program would look for its files in another place there. */
+/** For the entries in the agents' files: without these variables the program would look for its files in another place there. */
 export function locations(env: NodeJS.ProcessEnv = process.env): { env?: Record<string, string> } {
   const set = ['WP_ASSISTANT_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'].flatMap((n) => (env[n] ? [[n, env[n]] as const] : []));
   return set.length ? { env: Object.fromEntries(set) } : {};

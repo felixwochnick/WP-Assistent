@@ -1,5 +1,5 @@
 /**
- * The built window with the real service and a real WordPress: what a person clicks, and what Claude can do then.
+ * The built window with the real service and a real WordPress: what a person clicks, and what an agent can do then.
  * Only the Rust side of the app is replaced (apps/desktop/src-tauri), it passes the calls on just like this.
  * Started by: node dev/wordpress/e2e.mjs window
  */
@@ -8,7 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { startApp, startClaude } from '../../server/build/e2e/app.js';
+import { startAgent, startApp } from '../../server/build/e2e/app.js';
 import { inContainer, instance, keyring } from '../../server/build/e2e/setup.js';
 import { openWindow } from '../test/page.mjs';
 
@@ -36,7 +36,7 @@ async function start(t) {
   return { ...app, win, page, picked, opened, main: page.getByRole('main'), click: (name) => page.getByRole('button', { name, exact: true }).click(), see: (text) => page.getByText(text).first().waitFor() };
 }
 
-test('a live site: connected, looked at, changed by Claude and put back, all in the window', async (t) => {
+test('a live site: connected, looked at, changed by an agent and put back, all in the window', async (t) => {
   const { win, page, main, picked, opened, home, click, see } = await start(t);
   const name = `Kundenseite ${crypto.randomBytes(3).toString('hex')}`;
   const id = name.toLowerCase().replace(' ', '-');
@@ -58,14 +58,16 @@ test('a live site: connected, looked at, changed by Claude and put back, all in 
   await click('Weiter');
   await click('Ja, das ist mein Server');
   assert.equal(await page.getByRole('radio', { name: instance.wpPath }).isChecked(), true);
-  await page.getByRole('radio', { name: 'Echte Seite' }).click();
+  await page.getByRole('radio', { name: 'Live' }).click();
   await click('Seite verbinden');
   await main.getByRole('heading', { name, level: 1 }).waitFor();
   assert.equal(await keyring.get(id), direct.password);
-  await see(/^WordPress \d/);
-  await main.getByRole('heading', { name: 'Plugins' }).waitFor();
+  await main.locator('dd').filter({ hasText: /^\d+\.\d/ }).waitFor();
+  await see('Noch hat kein Agent hier etwas gelesen oder geändert.');
+  await page.getByRole('tab', { name: 'Plugins und Themes' }).click();
+  await main.getByRole('columnheader', { name: 'Plugins' }).waitFor();
   await see('Akismet');
-  await click('Öffnen');
+  await main.getByRole('button', { name: /im Browser öffnen$/ }).click();
   assert.deepEqual(opened, [instance.url]);
 
   // a folder with a picture
@@ -76,18 +78,18 @@ test('a live site: connected, looked at, changed by Claude and put back, all in 
   await click('Ordner freigeben');
   await see('1 Datei, zuletzt Sommerfest.png');
 
-  // Claude: only the settings of the test are changed
+  // An agent: only the settings of the test are changed
   const config = path.join(process.env.HOME, '.config/Claude/claude_desktop_config.json');
   assert.ok(config.startsWith(process.env.WPA_SESSION));
   fs.mkdirSync(path.dirname(config), { recursive: true });
-  await goTo('Claude verbinden');
-  await main.getByRole('listitem').filter({ hasText: 'Claude Desktop' }).getByRole('button', { name: 'Verbinden' }).click();
+  await goTo('Agenten');
+  await click('Claude Desktop verbinden');
   await see('Beende Claude Desktop ganz und starte es neu.');
-  const claude = await startClaude(t, fs.readFileSync(config, 'utf8'));
-  assert.match(await claude.call('list_sites', {}), new RegExp(id));
+  const agent = await startAgent(t, fs.readFileSync(config, 'utf8'));
+  assert.match(await agent.call('list_sites', {}), new RegExp(id));
   const option = `wpa_${crypto.randomBytes(4).toString('hex')}`;
   const change = { site: id, args: ['option', 'update', option, '1'] };
-  const refused = await claude.ask('wp_write', change);
+  const refused = await agent.ask('wp_write', change);
   assert.ok(!refused.ok && /read-only/.test(refused.text), refused.text);
 
   // the person allows it
@@ -95,27 +97,31 @@ test('a live site: connected, looked at, changed by Claude and put back, all in 
   await main.getByRole('link', { name }).click();
   await page.getByRole('radio', { name: 'Änderungen erlaubt' }).click({ force: true });
   await click('Änderungen erlauben');
-  await see('Claude kann die Seite ändern.');
-  assert.match(await claude.call('wp_write', change), /Exit code: 0/);
-  const media = JSON.parse(await claude.call('upload_media', { site: id, file: path.join(picked.folder, 'Sommerfest.png') }));
+  await see('Agenten dürfen diese Live-Seite ändern. Vor jeder Änderung wird die Datenbank gesichert.');
+  assert.match(await agent.call('wp_write', change), /Exit code: 0/);
+  const media = JSON.parse(await agent.call('upload_media', { site: id, file: path.join(picked.folder, 'Sommerfest.png') }));
   assert.equal((await fetch(media.url)).status, 200);
 
   await goTo('Protokoll');
   const entries = main.locator('ol > li');
-  await entries.filter({ hasText: 'Hochgeladen' }).waitFor();
-  assert.deepEqual(await entries.locator('p:first-child .font-semibold').allTextContents(), ['Hochgeladen', 'Geändert', 'Abgelehnt']);
+  await entries.filter({ hasText: 'Datei hochladen' }).waitFor();
+  const wanted = [['Datei hochladen', 'Gesichert, ausgeführt'], ['Einstellung ändern', 'Gesichert, ausgeführt'], ['Einstellung ändern', 'Abgelehnt']];
+  assert.equal(await entries.count(), wanted.length);
+  for (const [i, words] of wanted.entries()) for (const w of [...words, name, 'Claude Desktop']) await entries.nth(i).getByText(w, { exact: true }).waitFor();
   await see('Diese Seite steht auf „Nur lesen“.');
 
   // back to the state before both changes
-  await entries.filter({ hasText: 'Geändert' }).getByRole('link', { name: 'Sicherung vorher' }).click();
-  const backups = main.getByRole('button', { name: /^Sicherung von .* zurückspielen$/ });
-  await backups.nth(1).waitFor();
-  assert.equal(await backups.count(), 2);
-  await backups.nth(1).click();
+  await goTo('Seiten');
+  await main.getByRole('row', { name }).getByText('Claude Desktop').waitFor();
+  await main.getByRole('link', { name }).click();
+  await main.getByRole('button', { name: /^Stand davor: Einstellung ändern/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Zurückspielen' }).click();
   await see('Die Sicherung ist zurückgespielt');
+  await page.getByRole('tab', { name: 'Sicherungen' }).click();
+  const backups = main.getByRole('button', { name: /^Sicherung von .* zurückspielen$/ });
   await backups.nth(2).waitFor();
-  assert.match((await claude.ask('wp_read', { site: id, args: ['option', 'get', option] })).text, /Exit code: 1/, 'the change is undone');
+  assert.equal(await backups.count(), 3, 'before both changes and before putting back');
+  assert.match((await agent.ask('wp_read', { site: id, args: ['option', 'get', option] })).text, /Exit code: 1/, 'the change is undone');
 
   await page.getByRole('tab', { name: 'Verbindung' }).click();
   await see(`${direct.user}@${direct.host}, Port ${direct.port}`);
@@ -142,12 +148,11 @@ test('a test site in a container, with a key', async (t) => {
   await click('Weiter');
   await click('Ja, das ist mein Server');
   await page.getByRole('radio', { name: host.container }).click();
-  await page.getByRole('radio', { name: 'Testseite' }).click();
+  await page.getByRole('radio', { name: 'Test' }).click();
   await click('Seite verbinden');
   await main.getByRole('heading', { name: 'Testseite im Container', level: 1 }).waitFor();
-  await see(/^WordPress \d/);
   assert.equal(await page.getByRole('radio', { name: 'Änderungen erlaubt' }).isChecked(), true);
   const version = inContainer('wp', '--path=/var/www/html', '--allow-root', 'core', 'version').trim();
-  await see(`WordPress ${version}`);
+  await main.locator('dd').filter({ hasText: version }).waitFor();
   win.check();
 });

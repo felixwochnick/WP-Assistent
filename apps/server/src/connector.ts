@@ -45,10 +45,10 @@ export class Connector {
     const base =
       name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').normalize('NFKD')
         .replace(/[^a-z0-9]+/g, '-').slice(0, 34).replace(/^-+|-+$/g, '') || 'seite';
-    const { config, backups } = this.assistant;
+    const { config, backups, journal } = this.assistant;
     const sites = new Set(config.read().sites.map((s) => s.id));
-    // Backups of a removed site must never be put back on another one.
-    const taken = (id: string) => sites.has(id) || backups.list(id).length > 0;
+    // Backups of a removed site must never be put back on another one, and its history belongs to it alone.
+    const taken = (id: string) => sites.has(id) || backups.list(id).length > 0 || journal.list(1, { site: id }).length > 0;
     let id = base;
     for (let i = 2; taken(id); i++) id = `${base}-${i}`;
     return id;

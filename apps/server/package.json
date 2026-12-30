@@ -1,6 +1,6 @@
 {
   "name": "@wp-assistant/server",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Local service of WP-Assistent: MCP, SSH, WP-CLI, media, backups, log.",
   "license": "MIT",
@@ -16,6 +16,8 @@
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.4.0",
     "fastify": "^5.6.0",
+    "jsonc-parser": "^3.3.1",
+    "smol-toml": "^1.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {

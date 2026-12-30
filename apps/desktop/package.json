@@ -1,6 +1,6 @@
 {
   "name": "@wp-assistant/desktop",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -14,9 +14,8 @@
     "tauri": "tauri"
   },
   "dependencies": {
-    "@fontsource-variable/sofia-sans": "^6.0.0",
-    "@fontsource-variable/sofia-sans-condensed": "^6.0.0",
-    "@fontsource-variable/sometype-mono": "^6.0.0",
+    "@fontsource-variable/instrument-sans": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
     "@iconify-json/lucide": "^1.2.156",
     "@nuxt/ui": "^4.13.0",
     "@tauri-apps/api": "^2.12.5",

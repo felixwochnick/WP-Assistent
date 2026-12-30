@@ -6,7 +6,7 @@
  *
  * A running instance is used again, otherwise one is started and removed at the end (--keep: it stays, --fresh: always a
  * new one). Names choose test files, e.g. "ssh media". The tests run with their own D-Bus session, keyring and home folder.
- * Files run at the same time; those named "alone-…" put the database back and therefore run after the others.
+ * Files run at the same time; those named "alone-…" put the database back and therefore run after the others, one by one.
  * The tests in apps/desktop/e2e run only when they are named: "window" needs a browser and the built window (pnpm
  * build:window), "packaged" the installed app and a screen (dev/desktop/test.sh).
  * WPA_INSTANCE (JSON) is a WordPress that somebody else has started: then no Docker is needed here.
@@ -57,7 +57,7 @@ try {
   };
   const alone = (f) => path.basename(f).startsWith('alone-');
   const groups = [files.filter((f) => !alone(f)), files.filter(alone)].filter((g) => g.length);
-  const codes = groups.map((g) => spawnSync('dbus-run-session', ['--config-file', bus, '--', path.join(dir, 'session.sh'), process.execPath, '--test', '--test-timeout=120000', ...g], { env, stdio: 'inherit' }).status);
+  const codes = groups.map((g) => spawnSync('dbus-run-session', ['--config-file', bus, '--', path.join(dir, 'session.sh'), process.execPath, '--test', '--test-timeout=120000', ...(g.every(alone) ? ['--test-concurrency=1'] : []), ...g], { env, stdio: 'inherit' }).status);
   status = codes.length && codes.every((c) => c === 0) ? 0 : 1;
 } finally {
   fs.rmSync(session, { recursive: true, force: true });

@@ -22,7 +22,7 @@ function setup(t: TestContext, found: Found['installations'] = []) {
   return { paths, assistant, connector: new Connector(assistant, keyring) };
 }
 
-test('a new site never gets the backups of a removed one', (t) => {
+test('a new site never gets the backups or the history of a removed one', (t) => {
   const { paths, assistant, connector } = setup(t);
   assert.equal(connector.freeId('Müllers  Bäckerei!'), 'muellers-baeckerei');
   assert.equal(connector.freeId('日本'), 'seite');
@@ -33,6 +33,8 @@ test('a new site never gets the backups of a removed one', (t) => {
   assert.equal(connector.freeId('Laden'), 'laden-2', 'an empty folder is no backup');
   fs.writeFileSync(path.join(old, '20261230-020027-123.sql.gz'), '');
   assert.equal(connector.freeId('Laden'), 'laden-3');
+  assistant.journal.add({ site: 'laden-3', action: 'wp_read', args: [], ok: true, ms: 1 });
+  assert.equal(connector.freeId('Laden'), 'laden-4', 'nor its history');
 });
 
 test('what was typed is checked before ssh sees it, and the message names it', async (t) => {
