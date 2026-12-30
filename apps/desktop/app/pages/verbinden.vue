@@ -57,7 +57,7 @@ async function login() {
   const ok = await run('login', async () => {
     found.value = await ask('connect-login', { id, fingerprint, ...(form.auth === 'password' ? { password: form.password } : {}) })
     // Containers are there as well: chosen for the person only when WordPress was found directly on the server
-    place.where = found.value.installations.length || !found.value.containers.length ? HOST : undefined
+    place.picked = place.where = found.value.installations.length || !found.value.containers.length ? HOST : undefined
     take(found.value)
     step.value = 'wordpress'
   })
@@ -71,7 +71,8 @@ async function login() {
 const OTHER = 'other'
 /** Not in a container; no container can have this name. */
 const HOST = '/'
-const place = reactive({ where: undefined as string | undefined, folders: [] as string[], folder: undefined as string | undefined, other: '', command: '', noCommand: false })
+/** `where` is `picked` as soon as it was looked into. */
+const place = reactive({ picked: undefined as string | undefined, where: undefined as string | undefined, folders: [] as string[], folder: undefined as string | undefined, other: '', command: '', noCommand: false })
 const kind = ref<Site['kind']>()
 
 function take(from: Pick<ActionOutput<'connect-look'>, 'installations' | 'wp'>) {
@@ -82,9 +83,15 @@ function take(from: Pick<ActionOutput<'connect-look'>, 'installations' | 'wp'>) 
 }
 const docker = computed(() => (place.where && place.where !== HOST ? { command: found.value!.docker[0]!, container: place.where } : undefined))
 const lookIn = (where: string) => run('look', async () => {
+  place.picked = where
   place.where = undefined
-  take(where === HOST ? found.value! : await ask('connect-look', { id: scan.value!.id, docker: { command: found.value!.docker[0]!, container: where } }))
-  place.where = where
+  try {
+    take(where === HOST ? found.value! : await ask('connect-look', { id: scan.value!.id, docker: { command: found.value!.docker[0]!, container: where } }))
+    place.where = where
+  } catch (err) {
+    place.picked = undefined // so that it can be chosen again
+    throw err
+  }
 })
 const folder = computed(() => (place.folder === OTHER ? place.other.trim() : place.folder ?? ''))
 const KINDS = [
@@ -182,7 +189,7 @@ onBeforeUnmount(() => {
 
           <URadioGroup
             v-if="found.containers.length"
-            :model-value="place.where"
+            :model-value="place.picked"
             legend="Wo läuft WordPress?"
             :items="[{ value: HOST, label: 'Direkt auf dem Server' }, ...found.containers.map(c => ({ value: c.name, label: `Im Container ${c.name}`, description: c.image }))]"
             :disabled="!!busy"

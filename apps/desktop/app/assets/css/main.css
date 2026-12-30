@@ -121,6 +121,16 @@ code,
   user-select: text;
 }
 
+/* For people who have asked their system for less motion. The end of an animation still counts: dialogs wait for it. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.animate-spin),
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
 @layer base {
   h1,
   h2,

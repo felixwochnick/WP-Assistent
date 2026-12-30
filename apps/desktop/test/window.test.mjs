@@ -350,6 +350,66 @@ describe('when something goes wrong or takes long', { concurrency: 4 }, () => {
     await page.context().close();
   });
 
+  test('a new password is tried once, also when the check before it goes well', async () => {
+    const first = Promise.withResolvers();
+    const checks = [() => first.promise.then(() => CHECK), refused];
+    const { page, asked } = await served({ route: '/seiten/a?bereich=verbindung', 'site-check': () => checks.shift()(), 'site-extensions': refused });
+    await button(page, 'Passwort ändern').click();
+    await page.getByLabel('Neues Passwort').fill('falsch');
+    await button(page, 'Speichern').click();
+    await see(page, 'Das Passwort liegt im Schlüsselbund');
+    await page.getByRole('tab', { name: 'Plugins und Themes' }).click();
+    await see(page, 'Wird geladen …');
+    first.resolve();
+    await see(page, DOWN);
+    assert.deepEqual([asked('site-check a'), asked('site-extensions a')], [2, 0]);
+    await page.context().close();
+  });
+
+  test('an old list that fails late does not overrule a newer check', async () => {
+    const late = Promise.withResolvers();
+    const lists = [() => late.promise.then(refused), () => ({ plugins: [{ name: 'x', title: 'Neues Plugin', version: '1', status: 'active' }], themes: [] })];
+    const { page, asked } = await served({ route: '/seiten/a', 'site-extensions': () => lists.shift()() });
+    await becomes(() => asked('site-extensions a'), 1);
+    await button(page, 'Neu prüfen').click();
+    await see(page, 'Neues Plugin');
+    late.resolve();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(await page.getByText(DOWN).count(), 0);
+    await see(page, 'Neues Plugin');
+    await page.context().close();
+  });
+
+  test('a container that could not be looked into can be chosen again', async () => {
+    const looks = [() => { throw new Error('Der Container antwortet nicht.'); }, () => ({ wp: ['/usr/local/bin/wp'], docker: [], installations: [{ path: '/var/www/html', owner: 'www-data' }] })];
+    const { page } = await served({
+      'route': '/verbinden', 'connect-scan': () => ({ id: 'neu', fingerprint: 'SHA256:x', type: 'ED25519' }), 'connect-abort': () => {},
+      'connect-login': () => ({ wp: [], docker: ['/usr/bin/docker'], installations: [], containers: [{ name: 'blog', image: 'wordpress' }] }), 'connect-look': () => looks.shift()(),
+    });
+    await page.getByLabel('Name', { exact: false }).first().fill('Neu');
+    await page.getByLabel('SSH-Server').fill('ssh.example.org');
+    await page.getByRole('textbox', { name: 'Passwort' }).fill('geheim');
+    await button(page, 'Weiter').click();
+    await button(page, 'Ja, das ist mein Server').click();
+    const container = page.getByRole('radio', { name: 'Im Container blog' });
+    await container.click();
+    await see(page, 'Der Container antwortet nicht.');
+    await becomes(() => container.isChecked(), false);
+    await container.click();
+    await page.getByRole('radio', { name: '/var/www/html' }).waitFor();
+    assert.equal(await container.isChecked(), true);
+    await page.context().close();
+  });
+
+  test('nothing moves when the person has asked the system for that, except what is loading', async () => {
+    const { page } = await served({ route: '/seiten/a' });
+    await page.getByRole('radio', { name: 'Änderungen erlaubt' }).click({ force: true });
+    await page.getByRole('dialog', { name: 'Änderungen erlauben?' }).waitFor();
+    const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.animationName !== 'spin' && a.effect.getTiming().duration > 1).map((a) => a.animationName ?? a.transitionProperty));
+    assert.deepEqual(moving, []);
+    await page.context().close();
+  });
+
   test('plugins are not asked for while a known site is being checked again', async () => {
     const again = Promise.withResolvers();
     const checks = [() => CHECK, () => again.promise.then(() => CHECK)];

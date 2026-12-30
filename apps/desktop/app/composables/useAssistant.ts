@@ -52,11 +52,8 @@ export function useAssistant() {
       if (before) await before
       const known = connections.value[id]?.check
       connections.value[id] = { loading: true, ...(known ? { check: known } : {}) }
-      try {
-        connections.value[id] = { loading: false, check: await ask('site-check', { site: id }) }
-      } catch (err) {
-        connections.value[id] = brokenConnection(err)
-      }
+      const result = await ask('site-check', { site: id }).then((check): Connection => ({ loading: false, check }), brokenConnection)
+      if (checks.get(id) === mine) connections.value[id] = result // otherwise the next one is waiting, and this result is old
     }
     const mine = check(checks.get(id)).finally(() => {
       if (checks.get(id) === mine) checks.delete(id)

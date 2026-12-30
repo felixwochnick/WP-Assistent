@@ -36,12 +36,16 @@ const choose = (access: Site['access']) => (access === 'write' && site.value!.ki
 // ----------------------------------------------------------------------------------------- plugins and themes
 const extensions = ref<ActionOutput<'site-extensions'> | null>(null)
 const extensionsError = ref('')
+let newest = 0
 async function loadExtensions() {
+  const mine = ++newest
   extensions.value = null
   extensionsError.value = ''
   try {
-    extensions.value = await ask('site-extensions', { site: id.value })
+    const found = await ask('site-extensions', { site: id.value })
+    if (mine === newest) extensions.value = found
   } catch (err) {
+    if (mine !== newest) return
     if (err instanceof ServiceError && err.problem) connections.value[id.value] = brokenConnection(err)
     else extensionsError.value = errorText(err)
   }
