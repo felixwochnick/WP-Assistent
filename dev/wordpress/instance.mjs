@@ -55,7 +55,9 @@ export async function up() {
     WPA_PUBLIC_KEY: fs.readFileSync(`${keyFile}.pub`, 'utf8').trim(),
   });
   const url = `http://localhost:${ports.http}`;
-  await retry('WordPress files', () => exec('docker', ['exec', SITE, 'test', '-s', `${WP_PATH}/wp-config.php`]));
+  await retry('WordPress files', () => exec('docker', ['exec', SITE, 'pgrep', '-x', 'apache2']));
+  // A real wp-config.php, as at a hosting provider: SSH logins do not see the container's environment.
+  await wp('config', 'create', '--dbhost=db', '--dbname=wordpress', '--dbuser=wordpress', '--dbpass=wordpress');
   await retry('WordPress installation', () =>
     wp('core', 'install', `--url=${url}`, '--title=WP-Assistent Test', '--admin_user=admin',
       `--admin_password=${crypto.randomBytes(12).toString('hex')}`, '--admin_email=admin@example.com', '--skip-email'));

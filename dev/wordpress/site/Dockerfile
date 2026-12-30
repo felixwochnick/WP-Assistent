@@ -1,6 +1,6 @@
 FROM wordpress:php8.4-apache
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssh-server mariadb-client \
+  && apt-get install -y --no-install-recommends openssh-server mariadb-client procps \
   && rm -rf /var/lib/apt/lists/* /etc/ssh/ssh_host_* \
   && mkdir -p /run/sshd
 COPY --from=wordpress:cli /usr/local/bin/wp /usr/local/bin/wp
