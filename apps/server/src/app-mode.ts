@@ -98,6 +98,10 @@ export async function runApp({ paths, assistant, keyring, secret, input, emit }:
   });
   try {
     autostart.repair();
+  } catch (err) {
+    process.stderr.write(`autostart: ${messageOf(err)}\n`);
+  }
+  try {
     await keeper.start();
     await app.listen({ host: '127.0.0.1', port: 0 });
   } catch (err) {

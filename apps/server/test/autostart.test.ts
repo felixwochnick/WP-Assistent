@@ -20,6 +20,23 @@ test('the entry starts the app without its window', (t) => {
   assert.ok(!fs.existsSync(file));
 });
 
+test('an entry that the desktop has switched off is off, and stays off', (t) => {
+  const file = path.join(tempDir(t), 'wp-assistant.desktop');
+  const autostart = new Autostart('/opt/wp-assistant-app', file, 'linux');
+  for (const line of ['X-GNOME-Autostart-enabled=false', 'Hidden=true', 'X-MATE-Autostart-enabled=false']) {
+    autostart.set(true);
+    const text = `${fs.readFileSync(file, 'utf8').replace(/^X-GNOME.*\n/m, '')}${line}\nName[de]=Meiner\n`;
+    fs.writeFileSync(file, text);
+    assert.equal(autostart.enabled(), false, line);
+    autostart.repair();
+    assert.equal(fs.readFileSync(file, 'utf8'), text, 'nothing to repair');
+    new Autostart('/neu/$&/app', file, 'linux').repair();
+    assert.equal(fs.readFileSync(file, 'utf8'), text.replace(/^Exec=.*$/m, () => autostartEntry(['/neu/$&/app', '--background']).match(/^Exec=.*$/m)![0]), 'only the program is replaced');
+    autostart.set(true);
+    assert.equal(autostart.enabled(), true, 'the person switches it on again');
+  }
+});
+
 test('special characters in the path stay special characters', () => {
   assert.match(autostartEntry(['/a/100%/$x "y"', '--background']), /^Exec="\/a\/100%%\/\\\\\$x \\\\"y\\\\"" --background$/m);
 });

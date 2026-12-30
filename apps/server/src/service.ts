@@ -65,7 +65,8 @@ export async function startService(paths: Paths, assistant: Assistant, opts: { i
     const app = buildServer({ assistant, token, onStop: () => void stop() });
     let active = 0;
     let last = Date.now();
-    app.addHook('onRequest', async (_req, reply) => {
+    app.addHook('onRequest', async (req, reply) => {
+      if (req.url === '/health') return; // programs look whether it is there, e.g. the window every few seconds
       active++;
       reply.raw.once('close', () => {
         active--;

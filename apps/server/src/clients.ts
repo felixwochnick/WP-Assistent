@@ -117,7 +117,12 @@ export class Clients {
     }
     // "add" refuses a name that exists
     if (now.state !== 'off') await this.code(['mcp', 'remove', '--scope', 'user', ENTRY]);
-    await this.code(['mcp', 'add', '--scope', 'user', ENTRY, '--', ...this.ctx.stdio]);
+    try {
+      await this.code(['mcp', 'add', '--scope', 'user', ENTRY, '--', ...this.ctx.stdio]);
+    } catch (err) {
+      if (now.state === 'off') throw err;
+      throw new UserError(`${messageOf(err)}. Der bisherige Eintrag ist schon entfernt. Verbinde ${now.name} noch einmal.`);
+    }
   }
 
   async disconnect(id: ClientId): Promise<void> {
@@ -142,7 +147,7 @@ export class Clients {
   private editDesktop(change: (old: Json) => Json | undefined): void {
     const file = this.desktopFile;
     const text = readText(file);
-    const data = parse(file, text, 'Claude Desktop');
+    const data = parse(file, text, 'Claude Desktop', keepNumber);
     const servers = serversOf(data, file, 'Claude Desktop');
     const entry = change(isObject(servers[ENTRY]) ? servers[ENTRY] : {});
     if (entry) servers[ENTRY] = entry;
@@ -167,11 +172,17 @@ function readText(file: string): string {
   }
 }
 
-function parse(file: string, text: string, owner: string): Json {
+/** For JSON.parse: numbers that would be written differently (large ones, 1.0) stay as they are in the file. */
+function keepNumber(_key: string, value: unknown, { source }: { source?: string } = {}): unknown {
+  const { rawJSON } = JSON as unknown as { rawJSON: (text: string) => unknown };
+  return typeof value === 'number' && source !== undefined && String(value) !== source ? rawJSON(source) : value;
+}
+
+function parse(file: string, text: string, owner: string, reviver?: typeof keepNumber): Json {
   if (!text.trim()) return {};
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    data = JSON.parse(text, reviver);
   } catch {
     throw new UserError(`Die Konfiguration von ${owner} ist kein gültiges JSON und wird nicht verändert. Bitte prüfe die Datei: ${file}`);
   }

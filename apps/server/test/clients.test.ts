@@ -52,6 +52,14 @@ test('Claude Desktop: only our entry changes, and the previous file is kept', as
   await clients.disconnect('claude-desktop'); // nothing to do
 });
 
+test('Claude Desktop: numbers of other entries stay as they are written', async (t) => {
+  const { desktop, clients } = computer(t);
+  fs.writeFileSync(desktop, '{"mcpServers": {"notes": {"command": "npx", "env": {"ID": 12345678901234567890}, "timeout": 1.0}}, "scale": 1e3, "list": [0.10, 5]}');
+  await clients.connect('claude-desktop');
+  const text = fs.readFileSync(desktop, 'utf8');
+  for (const number of ['12345678901234567890', '1.0', '1e3', '0.10', '5']) assert.match(text, new RegExp(`[ \\[]${number}[,\\n]`), text);
+});
+
 test('Claude Desktop: started for the first time, no file yet', async (t) => {
   const { desktop, clients, state } = computer(t);
   await clients.connect('claude-desktop');
@@ -115,6 +123,16 @@ test('Claude Code: registered through its command line', async (t) => {
   assert.equal(state('claude-code').state, 'connected');
   await clients.disconnect('claude-code');
   assert.equal(state('claude-code').state, 'off');
+});
+
+test('Claude Code: when the new entry is refused, it says that the old one is gone', async (t) => {
+  const { home, bin, clients, state } = computer(t);
+  const file = path.join(home, '.claude.json');
+  fs.writeFileSync(file, JSON.stringify({ mcpServers: { 'wp-assistant': { command: '/alt', args: ['mcp-stdio'] } } }));
+  fs.writeFileSync(bin, fs.readFileSync(bin, 'utf8').replace("if (args[1] === 'remove')", "if (args[1] === 'add') { console.error('kaputt'); process.exit(1); }\nif (args[1] === 'remove')"));
+  await assert.rejects(clients.connect('claude-code'), /kaputt.*bisherige Eintrag ist schon entfernt/);
+  assert.equal(state('claude-code').state, 'off');
+  await assert.rejects(clients.connect('claude-code'), (err: Error) => /kaputt/.test(err.message) && !/entfernt/.test(err.message));
 });
 
 test('programs that are not there or fail are explained', async (t) => {

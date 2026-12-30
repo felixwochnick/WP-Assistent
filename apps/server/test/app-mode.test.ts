@@ -85,6 +85,33 @@ test('a background service of an older version makes room at once', async (t) =>
   assert.deepEqual((await value('state')).service, { running: true, background: false });
 });
 
+test('a background service that nobody uses ends, also while the window looks after it', async (t) => {
+  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) }));
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
+  const service = await startService(paths, new Assistant({ paths, askpass: ['false'] }), { idleMinutes: 10 });
+  t.after(() => service.stop());
+  for (let minute = 0; minute < 11; minute++) {
+    assert.ok(await findService(paths), `minute ${minute}`);
+    t.mock.timers.tick(60_000);
+  }
+  await service.stopped;
+});
+
+test('an autostart entry that cannot be read does not keep the app from starting', async (t) => {
+  const config = tempDir(t);
+  fs.mkdirSync(path.join(config, 'autostart/wp-assistant.desktop'), { recursive: true });
+  const before = { ...process.env };
+  Object.assign(process.env, { XDG_CONFIG_HOME: config, WP_ASSISTANT_APP: '/opt/app' });
+  t.after(() => {
+    for (const name of ['XDG_CONFIG_HOME', 'WP_ASSISTANT_APP']) {
+      if (before[name] === undefined) delete process.env[name];
+      else process.env[name] = before[name];
+    }
+  });
+  const { value } = await startApp(t);
+  assert.equal((await value('state')).autostart, false);
+});
+
 test('quitting waits for a change that is running, and Claude gets its answer', async (t) => {
   const { assistant, paths, quit, ended } = await startApp(t);
   assistant.config.update((c) => c.sites.push(shop));
