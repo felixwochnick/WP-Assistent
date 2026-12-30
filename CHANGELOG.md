@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.1.0 (unveröffentlicht)
+## 0.1.0
 
 Erste Vorabversion, für Linux.
 
