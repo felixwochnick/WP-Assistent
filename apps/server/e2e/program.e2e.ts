@@ -1,4 +1,4 @@
-/** The whole program from outside: command line, and Claude's way through mcp-stdio. */
+/** The whole program from outside: command line, and the way of an agent through mcp-stdio. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { resolvePaths } from '../src/paths.js';
 import { findService } from '../src/service.js';
-import { startClaude } from './app.js';
+import { startAgent } from './app.js';
 import { activating, instance, keyring, program } from './setup.js';
 
 function startProgram(t: TestContext) {
@@ -31,13 +31,24 @@ function startProgram(t: TestContext) {
       child.on('close', (code) => resolve({ code, out, err }));
       child.stdin.end(input);
     });
-  return { home, env, wpa, service };
+  /** A person in a terminal, who answers every question with yes. */
+  const person = (args: string[]) =>
+    new Promise<{ code: number | null; out: string }>((resolve) => {
+      const child = spawn('script', ['-qec', [...program, ...args].map((a) => `'${a}'`).join(' '), '/dev/null'], { env: { ...env, SHELL: '/bin/sh' } });
+      let out = '';
+      child.stdout.on('data', (d) => {
+        out += d;
+        if (/\[j\/N\] $/.test(out)) child.stdin.end('j\n');
+      });
+      child.on('close', (code) => resolve({ code, out }));
+    });
+  return { home, env, wpa, person, service };
 }
 
 const { site: direct, dockerHost: host } = instance;
 
 test('connects a site with a password on the command line', async (t) => {
-  const { wpa, home } = startProgram(t);
+  const { wpa, person, home } = startProgram(t);
   const name = `Müllers Seite ${crypto.randomBytes(3).toString('hex')}`;
   const add = ['site', 'add', name, '--host', direct.host, '--port', String(direct.port), '--user', direct.user, '--password'];
   const no = await wpa(add, 'n\n');
@@ -45,7 +56,7 @@ test('connects a site with a password on the command line', async (t) => {
   assert.match(no.out, /SHA256:/);
   assert.match(no.err, /Nicht bestätigt/);
   const wrong = await wpa(add, 'j\nn\nfalsch\n');
-  assert.match(wrong.err, /reine Testseite/);
+  assert.match(wrong.err, /Ist das eine Testseite/);
   assert.match(wrong.err, /Passwort abgelehnt/);
   assert.match((await wpa([...add, '--port', 'abc'])).err, /^Nicht gültig: der Port\.$/m);
   assert.match((await wpa(['site', 'list'])).out, /Noch keine Seite/);
@@ -57,19 +68,23 @@ test('connects a site with a password on the command line', async (t) => {
   assert.match(yes.out, /WordPress \d/);
   assert.match(yes.out, /nur lesen/);
   assert.ok(!(yes.out + yes.err).includes(direct.password));
-  assert.match((await wpa(['site', 'list'])).out, new RegExp(`${id}\\t${name}\\tEcht\\tNur lesen`));
+  assert.match((await wpa(['site', 'list'])).out, new RegExp(`${id}\\t${name}\\tLive\\tNur lesen`));
   assert.match((await wpa(['site', 'test', id])).out, /Updates:/);
-  assert.equal((await wpa(['site', 'access', id, 'write'])).code, 0);
+  const refused = await wpa(['site', 'access', id, 'write'], 'j\n');
+  assert.equal(refused.code, 1, 'on a live site only a person in a terminal');
+  assert.match(refused.err, /in einem Terminal bestätigen/);
+  const allowed = await person(['site', 'access', id, 'write']);
+  assert.equal(allowed.code, 0, allowed.out);
   assert.match((await wpa(['site', 'list'])).out, /Änderungen erlaubt/);
-  assert.match((await wpa(['site', 'kind', id, 'test'])).out, /als Test eingeordnet. Claude darf Änderungen/);
-  assert.match((await wpa(['site', 'kind', id, 'live'])).out, /als Echt eingeordnet. Claude darf nur lesen/);
+  assert.match((await person(['site', 'kind', id, 'test'])).out, /als Test eingeordnet\. Agenten dürfen Änderungen/);
+  assert.match((await wpa(['site', 'kind', id, 'live'])).out, /als Live eingeordnet\. Agenten dürfen nur lesen/);
   assert.equal((await wpa(['site', 'remove', id, '--yes'])).code, 0);
   assert.equal(await keyring.get(id), null, 'the password is gone with the site');
   assert.equal((await wpa(['folder', 'add', os.homedir()])).code, 1);
   assert.ok(!fs.readFileSync(path.join(home, 'config/sites.json'), 'utf8').includes(id));
 });
 
-test('Claude installs a plugin and uploads a picture', async (t) => {
+test('an agent installs a plugin and uploads a picture', async (t) => {
   const { wpa, home, service } = startProgram(t);
   const add = await wpa(['site', 'add', 'test-2', '--host', host.host, '--port', String(host.port), '--user', host.user, '--key', host.keyFile, '--container', host.container, '--test'], 'j\n');
   assert.equal(add.code, 0, add.err);
@@ -82,7 +97,7 @@ test('Claude installs a plugin and uploads a picture', async (t) => {
   assert.equal((await wpa(['folder', 'add', folder])).code, 0);
 
   assert.equal(await service(), null);
-  const { entry, client, call } = await startClaude(t, (await wpa(['mcp-config'])).out);
+  const { entry, client, call } = await startAgent(t, (await wpa(['mcp-config'])).out);
   assert.equal(entry.env.WP_ASSISTANT_HOME, home);
   assert.equal((await client.listTools()).tools.length, 5);
   assert.match(await call('list_sites', {}), /"test-2"/);
@@ -99,5 +114,5 @@ test('Claude installs a plugin and uploads a picture', async (t) => {
   assert.equal(up.name, 'sommerfest.png');
   assert.equal((await fetch(up.url)).status, 200);
   assert.notEqual((await service())?.pid, first?.pid);
-  assert.match((await wpa(['log'])).out, /upload_media .*Sommerfest\.png/);
+  assert.match((await wpa(['log'])).out, /Claude Desktop.*upload_media .*Sommerfest\.png/);
 });

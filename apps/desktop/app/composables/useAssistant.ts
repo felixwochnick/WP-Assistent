@@ -25,7 +25,7 @@ export function useAssistant() {
 
   const running = computed(() => server.value.state === 'running')
   const sites = computed(() => state.value?.sites ?? [])
-  const claudeConnected = computed(() => clients.value?.clients.some(c => c.state === 'connected') ?? false)
+  const connectedAgents = computed(() => clients.value?.clients.filter(c => c.state === 'connected').length ?? 0)
 
   async function refresh() {
     if (!running.value) return
@@ -95,5 +95,5 @@ export function useAssistant() {
     }, 8000)
   }
 
-  return { server, info, state, stateError, clients, connections, running, sites, claudeConnected, refresh, refreshClients, checkSite, checkNewSites, start }
+  return { server, info, state, stateError, clients, connections, running, sites, connectedAgents, refresh, refreshClients, checkSite, checkNewSites, start }
 }

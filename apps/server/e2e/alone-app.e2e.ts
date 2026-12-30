@@ -30,7 +30,7 @@ test('connects a live site with a password, changes it and puts it back', async 
   assert.ok(plugins.length && themes.some((x) => x.status === 'active'));
   assert.ok(plugins.every((p) => p.title && p.version !== undefined));
 
-  // A change by the command line next to the open window, as Claude's would be
+  // A change by the command line next to the open window, as an agent's would be
   await value('site-access', { site: id, access: 'write' });
   const { Assistant } = await import('../src/assistant.js');
   const { resolvePaths } = await import('../src/paths.js');

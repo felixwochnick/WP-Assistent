@@ -38,7 +38,7 @@ pub fn host_available() -> bool {
 fn status_text(app: &AppHandle) -> &'static str {
     match app.state::<Sidecar>().status().state {
         ServerState::Starting => "Startet …",
-        ServerState::Running => "Läuft – bereit für Claude",
+        ServerState::Running => "Läuft – bereit",
         ServerState::Error => "Fehler – Fenster öffnen für Details",
         ServerState::Stopped => "Angehalten",
     }

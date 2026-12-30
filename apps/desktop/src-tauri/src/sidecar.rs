@@ -3,9 +3,9 @@
 //!
 //! Contract (apps/server/src/app-mode.ts):
 //! - started as `wp-assistant --app` with `WP_ASSISTANT_UI_SECRET` (secret for /api/*) and `WP_ASSISTANT_APP` (this app's
-//!   executable, for the autostart and the entries in Claude);
+//!   executable, for the autostart and the entries in agents);
 //! - stdout carries one JSON event per line: `ready` (with the URL) or `error`;
-//! - it stops when its stdin is closed. When Claude is changing a site at that moment, it finishes that first, so it is
+//! - it stops when its stdin is closed. When an agent is changing a site at that moment, it finishes that first, so it is
 //!   never killed.
 
 use serde::{Deserialize, Serialize};
@@ -124,7 +124,7 @@ pub fn app_launch_path() -> PathBuf {
 }
 
 /// The AppImage that this executable lies in. Programs inherit these variables: started from the AppImage of another
-/// program (a terminal, Claude Desktop), they name that one.
+/// program (a terminal, an agent), they name that one.
 fn own_appimage(exe: &Path, appdir: Option<OsString>, appimage: Option<OsString>) -> Option<PathBuf> {
     let appdir = PathBuf::from(appdir.filter(|d| !d.is_empty())?);
     // The executable is known by its real path, the folder may be given through a link (/tmp).
@@ -168,7 +168,7 @@ fn command(args: &[OsString]) -> Command {
     cmd
 }
 
-/// `wp-assistant-app mcp-stdio` (started by Claude) and `… serve --background` (started by mcp-stdio): this process becomes
+/// `wp-assistant-app mcp-stdio` (started by an agent) and `… serve --background` (started by mcp-stdio): this process becomes
 /// the service program, without a window. Returns only on failure.
 #[cfg(unix)]
 pub fn become_service(args: &[OsString]) -> i32 {

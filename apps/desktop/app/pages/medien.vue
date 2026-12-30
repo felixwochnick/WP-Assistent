@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Folders from which Claude may upload files. */
+/** Folders from which agents may upload files. */
 import type { ActionOutput } from '../../../server/src/api'
 
 const { running, refresh } = useAssistant()
@@ -31,14 +31,14 @@ const remove = (folder: string) => attempt(folder, async () => {
       </UButton>
     </template>
 
-    <p class="max-w-[65ch]">
-      Aus diesen Ordnern darf Claude Bilder, Videos, Musik und PDF-Dateien auf deine Seiten hochladen. An alle anderen
-      Dateien auf deinem Rechner kommt es über WP-Assistent nicht.
+    <p class="-mt-2 max-w-[54rem]">
+      Aus diesen Ordnern dürfen Agenten Bilder, Videos, Musik und PDF-Dateien auf deine Seiten hochladen. An andere
+      Dateien auf deinem Rechner kommen sie über WP-Assistent nicht.
     </p>
 
-    <ul v-if="folders?.length" class="divide-y divide-default border-y border-default">
-      <li v-for="f in folders" :key="f.folder" class="flex flex-wrap items-center gap-x-4 gap-y-2 py-4">
-        <UIcon :name="f.exists ? 'i-lucide-folder' : 'i-lucide-folder-x'" class="size-6 shrink-0" />
+    <ul v-if="folders?.length" class="rows">
+      <li v-for="f in folders" :key="f.folder" class="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+        <UIcon :name="f.exists ? 'i-lucide-folder' : 'i-lucide-folder-x'" class="size-5 shrink-0 text-muted" />
         <div class="min-w-0 flex-1 basis-72">
           <p class="selectable font-semibold text-highlighted [overflow-wrap:anywhere]">
             {{ f.folder }}
@@ -63,16 +63,14 @@ const remove = (folder: string) => attempt(folder, async () => {
         </div>
       </li>
     </ul>
-    <p v-else-if="folders" class="cabinet px-5 py-4">
-      Noch ist kein Ordner freigegeben. Claude kann trotzdem Dateien über einen https-Link hochladen.
+    <p v-else-if="folders" class="rows py-3.5">
+      Noch ist kein Ordner freigegeben. Agenten können trotzdem Dateien über einen https-Link hochladen.
     </p>
 
-    <section class="max-w-[65ch] space-y-3">
-      <h2 class="text-xl">
-        Gut zu wissen
-      </h2>
+    <section class="max-w-[70ch] space-y-1.5">
+      <h2>Dateien aus dem Chat und aus dem Netz</h2>
       <p>Ein Bild, das du nur in den Chat ziehst, kommt bei WP-Assistent nicht an. Leg es in einen freigegebenen Ordner.</p>
-      <p>Entsteht etwas bei einem Dienst wie Higgsfield, gibt Claude den Link weiter, und dein Rechner lädt die Datei.</p>
+      <p>Entsteht etwas bei einem Dienst wie Higgsfield, gibt der Agent den Link weiter, und dein Rechner lädt die Datei.</p>
     </section>
   </AppPage>
 </template>

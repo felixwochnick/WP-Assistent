@@ -43,13 +43,15 @@ export async function openWindow() {
       if (problems.length) throw new Error(problems.splice(0).join('\n'));
     },
     /**
+     * now: the time that the window sees.
      * invoke(command, args): answers instead of the Rust side of the app; without it the simulated backend does.
      * Events from there: page.evaluate(() => window.sendEvent(payload))
      */
-    async page({ scenario = 'ready', route = '/', width = 1040, height = 740, scale = 1, dark = false, invoke } = {}) {
+    async page({ scenario = 'ready', route = '/', width = 1040, height = 740, scale = 1, dark = false, now, invoke } = {}) {
       const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: dark ? 'dark' : 'light', locale: 'de-DE', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce' });
       const page = await context.newPage();
       page.setDefaultTimeout(10_000);
+      if (now) await page.clock.setFixedTime(new Date(now));
       const where = () => `${scenario} ${new URL(page.url()).hash || route} ${width}${dark ? ' dark' : ''}`;
       page.on('request', (r) => { if (!r.url().startsWith(`${base}/`) && !r.url().startsWith('data:')) problems.push(`${where()}: request to ${r.url()}`); });
       page.on('pageerror', (e) => problems.push(`${where()}: ${e.stack ?? e}`));

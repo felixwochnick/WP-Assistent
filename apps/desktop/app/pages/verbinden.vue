@@ -95,8 +95,8 @@ const lookIn = (where: string) => run('look', async () => {
 })
 const folder = computed(() => (place.folder === OTHER ? place.other.trim() : place.folder ?? ''))
 const KINDS = [
-  { value: 'test', label: 'Testseite', description: 'Es kann nichts verloren gehen. Claude darf sofort alles ändern, ohne Sicherung.' },
-  { value: 'live', label: 'Echte Seite', description: 'Zuerst nur lesen. Erlaubst du Änderungen, wird vor jeder die Datenbank gesichert.' }
+  { value: 'live', label: 'Live', description: 'Agenten dürfen zuerst nur lesen. Erlaubst du Änderungen, wird vor jeder die Datenbank gesichert.' },
+  { value: 'test', label: 'Test', description: 'Es kann nichts verloren gehen. Agenten dürfen sofort alles ändern, ohne Sicherung.' }
 ]
 
 let connected = false
@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
         </template>
         <form class="space-y-5" @submit.prevent="look">
           <UAlert v-if="error" color="error" variant="subtle" icon="i-lucide-circle-alert" :title="error" />
-          <UFormField label="Name" description="So nennst du die Seite, auch im Gespräch mit Claude." required>
+          <UFormField label="Name" description="So nennst du die Seite, auch gegenüber deinem Agenten." required>
             <UInput v-model="form.name" class="w-full" placeholder="Meine Seite" autofocus required maxlength="80" />
           </UFormField>
           <div class="grid gap-x-4 gap-y-5 sm:grid-cols-[minmax(0,1fr)_7rem]">
@@ -140,8 +140,8 @@ onBeforeUnmount(() => {
           <UFormField label="Benutzer" description="Ohne Angabe gilt, was in deiner SSH-Konfiguration steht.">
             <UInput v-model="form.user" class="w-full" autocomplete="off" spellcheck="false" />
           </UFormField>
-          <URadioGroup v-model="form.auth" legend="Anmeldung" :items="AUTH" orientation="horizontal" color="neutral" :ui="{ fieldset: 'gap-x-6' }" />
-          <UFormField v-if="form.auth === 'password'" label="Passwort" description="Es kommt in den Schlüsselbund deines Systems. Claude sieht es nie." required>
+          <URadioGroup v-model="form.auth" legend="Anmeldung" :items="AUTH" orientation="horizontal" :ui="{ fieldset: 'gap-x-6' }" />
+          <UFormField v-if="form.auth === 'password'" label="Passwort" description="Es kommt in den Schlüsselbund deines Systems. Agenten sehen es nie." required>
             <UInput v-model="form.password" type="password" class="w-full" autocomplete="off" required />
           </UFormField>
           <UFormField v-else label="Schlüsseldatei" description="Leer lassen, wenn ssh deinen Schlüssel von selbst findet. Schlüssel mit Passphrase gehen über den SSH-Agenten.">
@@ -152,7 +152,7 @@ onBeforeUnmount(() => {
               </UButton>
             </div>
           </UFormField>
-          <UButton type="submit" size="lg" :loading="busy === 'scan'">
+          <UButton type="submit" :loading="busy === 'scan'">
             Weiter
           </UButton>
         </form>
@@ -170,13 +170,13 @@ onBeforeUnmount(() => {
           <Fingerprint v-if="scan" :value="scan" />
           <p class="text-muted">
             Bei einem eigenen Server zeigt ihn dort dieser Befehl:
-            <code class="text-sm [overflow-wrap:anywhere]">ssh-keygen -lf /etc/ssh/ssh_host_{{ scan?.type.toLowerCase() }}_key.pub</code>
+            <code class="command [overflow-wrap:anywhere]">ssh-keygen -lf /etc/ssh/ssh_host_{{ scan?.type.toLowerCase() }}_key.pub</code>
           </p>
           <div class="flex flex-wrap gap-2">
-            <UButton size="lg" :loading="busy === 'login'" @click="login">
+            <UButton :loading="busy === 'login'" @click="login">
               Ja, das ist mein Server
             </UButton>
-            <UButton size="lg" color="neutral" variant="ghost" :disabled="!!busy" @click="again">
+            <UButton color="neutral" variant="ghost" :disabled="!!busy" @click="again">
               Abbrechen
             </UButton>
           </div>
@@ -193,7 +193,6 @@ onBeforeUnmount(() => {
             legend="Wo läuft WordPress?"
             :items="[{ value: HOST, label: 'Direkt auf dem Server' }, ...found.containers.map(c => ({ value: c.name, label: `Im Container ${c.name}`, description: c.image }))]"
             :disabled="!!busy"
-            color="neutral"
             @update:model-value="where => lookIn(String(where))"
           />
 
@@ -206,7 +205,6 @@ onBeforeUnmount(() => {
               v-model="place.folder"
               legend="WordPress-Ordner"
               :items="[...place.folders.map(f => ({ value: f, label: f })), { value: OTHER, label: 'Ein anderer Ordner' }]"
-              color="neutral"
             />
             <UFormField v-if="place.folder === OTHER" label="Ordner auf dem Server" description="Darin liegt die Datei wp-config.php." required>
               <UInput v-model="place.other" class="w-full" placeholder="/var/www/html" required spellcheck="false" />
@@ -220,9 +218,9 @@ onBeforeUnmount(() => {
               <UInput v-model="place.command" class="w-full" placeholder="/usr/local/bin/wp" required spellcheck="false" />
             </UFormField>
 
-            <URadioGroup v-model="kind" legend="Was für eine Seite ist das?" :items="KINDS" variant="card" color="neutral" />
+            <URadioGroup v-model="kind" legend="Umgebung" :items="KINDS" variant="card" />
 
-            <UButton type="submit" size="lg" :loading="busy === 'finish'" :disabled="!folder || !place.command || !kind">
+            <UButton type="submit" :loading="busy === 'finish'" :disabled="!folder || !place.command || !kind">
               Seite verbinden
             </UButton>
           </template>

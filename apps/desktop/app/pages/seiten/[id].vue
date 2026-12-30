@@ -1,12 +1,12 @@
 <script setup lang="ts">
-/** One site: what Claude may do, plugins and themes, backups, connection. */
+/** One site: what agents may do, what they have done, plugins and themes, backups, connection. */
 import type { TabsItem } from '@nuxt/ui'
 import type { ActionOutput } from '../../../../server/src/api'
 
 const route = useRoute()
 const router = useRouter()
-const { state, sites, connections, running, refresh, checkSite, checkNewSites } = useAssistant()
-const { busy, attempt, load } = useAttempt()
+const { state, sites, connections, refresh, checkSite, checkNewSites } = useAssistant()
+const { busy, attempt } = useAttempt()
 const toast = useToast()
 
 const id = computed(() => String(route.params.id))
@@ -15,12 +15,13 @@ const connection = computed(() => connections.value[id.value])
 watch(site, (s) => { if (s) void checkNewSites() }, { immediate: true })
 
 const TABS = [
+  { value: 'verlauf', label: 'Verlauf', slot: 'history' as const },
   { value: 'erweiterungen', label: 'Plugins und Themes', slot: 'extensions' as const },
   { value: 'sicherungen', label: 'Sicherungen', slot: 'backups' as const },
   { value: 'verbindung', label: 'Verbindung', slot: 'connection' as const }
 ] satisfies TabsItem[]
 const tab = computed({
-  get: () => String(route.query.bereich ?? 'erweiterungen'),
+  get: () => String(route.query.bereich ?? 'verlauf'),
   set: bereich => void router.replace({ query: { bereich } })
 })
 
@@ -30,7 +31,7 @@ const setAccess = (access: Site['access']) => attempt('access', async () => {
   await ask('site-access', { site: id.value, access })
   await refresh()
 })
-/** On a live site it is asked first: Claude can do a lot there afterwards. */
+/** On a live site it is asked first: an agent can do a lot there afterwards. */
 const choose = (access: Site['access']) => (access === 'write' && site.value!.kind === 'live' ? (allowOpen.value = true) : void setAccess(access))
 
 // ----------------------------------------------------------------------------------------- plugins and themes
@@ -61,19 +62,24 @@ async function recheck() {
   if (connection.value?.check && extensions.value) await loadExtensions()
 }
 
-// --------------------------------------------------------------------------------------------------- backups
-const backups = ref<Backup[] | null>(null)
-const loadBackups = async () => {
-  backups.value = await ask('backups', { site: id.value })
-}
-watch(() => running.value && tab.value === 'sicherungen', (show) => { if (show) void load(loadBackups) }, { immediate: true })
+// --------------------------------------------------------------------------------------- history and backups
+const LIMIT = 200
+const { value: entries, again: loadEntries } = useLive(() => ask('journal', { limit: LIMIT, site: id.value }))
+const changesOnly = ref(false)
+const shown = computed(() => (entries.value ?? []).filter(e => !changesOnly.value || e.action !== 'wp_read'))
+const { value: backups, again: loadBackups } = useLive(() => ask('backups', { site: id.value }), 8)
 const restoring = ref<Backup | null>(null)
 const restoreOpen = ref(false)
+const backupOf = (e: JournalEntry) => backups.value?.find(b => b.id === e.backup)
+function askRestore(backup: Backup) {
+  restoring.value = backup
+  restoreOpen.value = true
+}
 const restore = () => attempt('restore', async () => {
   try {
     await ask('backup-restore', { site: id.value, backup: restoring.value!.id })
   } finally {
-    await loadBackups() // also after a failure: the state before is a new backup
+    await Promise.all([loadBackups(), loadEntries()]) // also after a failure: the state before is a new backup
   }
 }, 'Die Sicherung ist zurückgespielt')
 
@@ -117,6 +123,24 @@ const remove = () => attempt('remove', async () => {
   toast.add({ title: `„${name}“ ist getrennt`, color: 'success', icon: 'i-lucide-circle-check' })
 })
 
+const address = computed(() => (site.value ? addressOf(site.value, connection.value) : ''))
+/** null: not known yet. A fact that cannot be known without a connection is left out. */
+const facts = computed(() => {
+  const check = connection.value?.check
+  const updates = (n: number) => (n ? count(n, 'Update', 'Updates') : 'Aktuell')
+  const newest = backups.value?.[0]
+  return [
+    ['Umgebung', site.value!.kind === 'live' ? 'Live' : 'Test'],
+    ...(connection.value?.error
+      ? []
+      : [
+          ['WordPress', check ? `${check.version}${check.updates.core ? ', Update verfügbar' : ''}` : null],
+          ['Plugins', check ? updates(check.updates.plugins) : null],
+          ['Themes', check ? updates(check.updates.themes) : null]
+        ]),
+    ['Letzte Sicherung', newest ? formatShort(newest.createdAt) : backups.value ? 'Keine' : null]
+  ] as [string, string | null][]
+})
 const details = computed(() => {
   const s = site.value!
   return [
@@ -131,90 +155,132 @@ const details = computed(() => {
 
 <template>
   <AppPage :title="site?.name ?? 'Seite'" back>
+    <template v-if="site && address" #beside>
+      <button v-if="connection?.check" type="button" class="link inline-flex min-w-0 items-center gap-1.5 [overflow-wrap:anywhere]" @click="attempt('open', () => call('open_external', { url: connection!.check!.url }))">
+        {{ address }}<UIcon name="i-lucide-external-link" class="size-3.5 shrink-0" /><span class="sr-only">im Browser öffnen</span>
+      </button>
+      <span v-else class="selectable text-muted">{{ address }}</span>
+    </template>
     <template v-if="site" #actions>
-      <div class="flex gap-2">
-        <UButton v-if="connection?.check" color="neutral" variant="outline" icon="i-lucide-external-link" @click="attempt('open', () => call('open_external', { url: connection!.check!.url }))">
-          Öffnen
-        </UButton>
-        <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="connection?.loading" @click="recheck">
-          Neu prüfen
-        </UButton>
-      </div>
+      <UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :loading="connection?.loading" @click="recheck">
+        Neu prüfen
+      </UButton>
     </template>
 
     <p v-if="!site">
       Diese Seite ist nicht mehr verbunden.
     </p>
-    <template v-else>
+    <div v-else class="space-y-4.5">
       <UAlert v-if="connection?.error" color="error" variant="subtle" icon="i-lucide-unplug" title="WP-Assistent kommt gerade nicht auf diese Seite" :description="connection.error">
         <template v-if="wrongPassword || otherServer" #actions>
-          <UButton v-if="wrongPassword" size="sm" @click="passwordOpen = true">
+          <UButton v-if="wrongPassword" @click="passwordOpen = true">
             Passwort ändern
           </UButton>
-          <UButton v-else size="sm" :loading="busy === 'key'" @click="lookAtKey">
+          <UButton v-else :loading="busy === 'key'" @click="lookAtKey">
             Fingerabdruck ansehen
           </UButton>
         </template>
       </UAlert>
-      <p v-else-if="connection?.check" class="flex flex-wrap gap-x-6 gap-y-1">
-        <span class="selectable">{{ connection.check.url }}</span>
-        <span>WordPress {{ connection.check.version }}</span>
-        <span>{{ updatesText(connection.check) ?? 'Alles aktuell' }}</span>
-      </p>
-      <p v-else class="flex items-center gap-2 text-muted">
-        <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Verbindung wird geprüft …
-      </p>
 
-      <AccessBoard :site="site" :busy="busy === 'access'" @choose="choose" />
+      <dl class="flex flex-wrap gap-x-11 gap-y-3">
+        <div v-for="[term, value] in facts" :key="term">
+          <dt class="text-xs text-muted">
+            {{ term }}
+          </dt>
+          <dd class="text-[0.9375rem] font-semibold tabular-nums" :class="value ? 'text-highlighted' : 'text-muted'">
+            {{ value ?? '…' }}
+          </dd>
+        </div>
+      </dl>
 
-      <UTabs v-model="tab" :items="TABS" variant="link" color="neutral" :ui="{ trigger: 'text-base', content: 'pt-2' }">
+      <AccessSwitch :site="site" :busy="busy === 'access'" @choose="choose" />
+
+      <UTabs v-model="tab" :items="TABS" variant="link" color="primary" :ui="{ list: 'gap-6 px-0', trigger: 'px-0 data-[state=active]:text-highlighted data-[state=active]:font-semibold', content: 'pt-1.5' }">
+        <template #history>
+          <p v-if="entries && !entries.length" class="py-2">
+            Noch hat kein Agent hier etwas gelesen oder geändert.
+          </p>
+          <template v-else-if="entries">
+            <UCheckbox v-model="changesOnly" label="Nur Änderungen" class="mb-3 mt-1" />
+            <p v-if="!shown.length" class="text-muted">
+              Bisher wurde hier nur gelesen.
+            </p>
+            <EntryList :entries="shown" :can-restore="e => !!backupOf(e)" @restore="e => askRestore(backupOf(e)!)" />
+            <p v-if="entries.length === LIMIT" class="mt-4 text-muted">
+              Das sind die letzten {{ LIMIT }} Einträge.
+            </p>
+          </template>
+        </template>
+
         <template #extensions>
-          <p v-if="extensionsError" class="py-3 text-error">
+          <p v-if="extensionsError" class="py-2 text-error">
             {{ extensionsError }}
           </p>
-          <p v-else-if="connection?.error" class="py-3 text-muted">
+          <p v-else-if="connection?.error" class="py-2 text-muted">
             Zu sehen, sobald die Verbindung wieder klappt.
           </p>
-          <p v-else-if="!extensions" class="flex items-center gap-2 py-3 text-muted">
+          <p v-else-if="!extensions" class="flex items-center gap-2 py-2 text-muted">
             <UIcon name="i-lucide-loader-circle" class="size-4 animate-spin" />Wird geladen …
           </p>
           <template v-else>
-            <p class="max-w-[65ch] py-2">
-              Installieren, aktualisieren und löschen kann Claude für dich. Sag zum Beispiel: „Aktualisiere alle Plugins.“
-            </p>
-            <section v-for="[title, list] in [['Plugins', extensions.plugins], ['Themes', extensions.themes]] as const" :key="title" class="mt-4">
-              <h2 class="text-lg">
-                {{ title }}
-              </h2>
+            <section v-for="[title, list] in [['Plugins', extensions.plugins], ['Themes', extensions.themes]] as const" :key="title" class="mb-6 mt-1.5" :aria-label="title">
               <p v-if="!list.length" class="text-muted">
-                Keine
+                Keine {{ title }}
               </p>
-              <ul v-else class="mt-1 divide-y divide-default border-y border-default">
-                <li v-for="e in list" :key="e.name" class="flex flex-wrap items-baseline gap-x-4 py-2">
-                  <span class="min-w-0 flex-1 basis-60 font-semibold text-highlighted [overflow-wrap:anywhere]">{{ e.title || e.name }}</span>
-                  <span class="w-40" :class="e.status === 'inactive' ? 'text-muted' : ''">{{ STATUS[e.status] ?? e.status }}</span>
-                  <span class="w-44">{{ e.version }}<template v-if="e.update">, neu: <b class="text-highlighted">{{ e.update }}</b></template></span>
-                </li>
-              </ul>
+              <table v-else class="w-full table-fixed tabular-nums">
+                <thead class="text-left text-xs text-muted">
+                  <tr class="[&>th]:h-8 [&>th]:border-b [&>th]:border-default [&>th]:font-medium">
+                    <th scope="col">
+                      {{ title }}
+                    </th>
+                    <th scope="col" class="w-40">
+                      Status
+                    </th>
+                    <th scope="col" class="w-24">
+                      Version
+                    </th>
+                    <th scope="col" class="w-28">
+                      Update
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="e in list" :key="e.name" class="[&>td]:border-b [&>td]:border-default [&>td]:py-2 [&>td]:pe-3 [&>td]:align-baseline">
+                    <td class="font-semibold text-highlighted [overflow-wrap:anywhere]">
+                      {{ e.title || e.name }}
+                    </td>
+                    <td :class="e.status === 'inactive' && 'text-muted'">
+                      {{ STATUS[e.status] ?? e.status }}
+                    </td>
+                    <td class="[overflow-wrap:anywhere]">
+                      {{ e.version }}
+                    </td>
+                    <td class="[overflow-wrap:anywhere]">
+                      <span v-if="e.update" class="font-semibold text-highlighted">{{ e.update }}</span>
+                      <span v-else class="text-muted">Aktuell</span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </section>
           </template>
         </template>
 
         <template #backups>
-          <p class="max-w-[65ch] py-2">
+          <p class="max-w-[75ch] pb-2.5 pt-1">
             <template v-if="site.kind === 'live'">
-              Vor jeder Änderung durch Claude wird die Datenbank auf deinem Rechner gesichert. Die letzten {{ state!.keepBackups }} bleiben.
+              Vor jeder Änderung durch einen Agenten wird die Datenbank auf deinem Rechner gesichert. Die letzten {{ state!.keepBackups }} bleiben.
             </template>
             <template v-else>
               Testseiten werden nicht gesichert.
             </template>
             Dateien wie Bilder und Plugins sind nicht dabei.
           </p>
-          <ul v-if="backups?.length" class="mt-2 divide-y divide-default border-y border-default">
+          <ul v-if="backups?.length" class="rows">
             <li v-for="b in backups" :key="b.id" class="flex flex-wrap items-center gap-x-4 py-1.5">
               <time :datetime="b.createdAt" class="min-w-0 flex-1 basis-60 font-semibold text-highlighted">{{ formatDateTime(b.createdAt) }}</time>
               <span class="w-24 tabular-nums">{{ formatSize(b.bytes) }}</span>
-              <UButton color="neutral" variant="ghost" icon="i-lucide-history" :aria-label="`Sicherung von ${formatDateTime(b.createdAt)} zurückspielen`" @click="restoring = b; restoreOpen = true">
+              <UButton color="neutral" variant="outline" icon="i-lucide-history" :aria-label="`Sicherung von ${formatDateTime(b.createdAt)} zurückspielen`" @click="askRestore(b)">
                 Zurückspielen
               </UButton>
             </li>
@@ -225,9 +291,9 @@ const details = computed(() => {
         </template>
 
         <template #connection>
-          <dl class="mt-2 divide-y divide-default border-y border-default">
+          <dl class="rows mt-1.5">
             <div v-for="[term, value] in details" :key="term" class="flex flex-wrap gap-x-4 py-2">
-              <dt class="w-44">
+              <dt class="w-44 text-muted">
                 {{ term }}
               </dt>
               <dd class="selectable min-w-0 flex-1 basis-60 text-highlighted [overflow-wrap:anywhere]">
@@ -235,12 +301,12 @@ const details = computed(() => {
               </dd>
             </div>
           </dl>
-          <div class="mt-5 flex flex-wrap gap-2">
+          <div class="mt-4 flex flex-wrap gap-2">
             <UButton v-if="site.ssh.auth === 'password'" color="neutral" variant="outline" icon="i-lucide-key-round" @click="passwordOpen = true">
               Passwort ändern
             </UButton>
             <UButton color="neutral" variant="outline" icon="i-lucide-tag" @click="kindOpen = true">
-              Als {{ site.kind === 'live' ? 'Testseite' : 'echte Seite' }} einordnen
+              Als {{ site.kind === 'live' ? 'Testseite' : 'Live-Seite' }} einordnen
             </UButton>
             <UButton color="error" variant="outline" icon="i-lucide-unplug" @click="removeOpen = true">
               Seite trennen
@@ -252,7 +318,7 @@ const details = computed(() => {
       <ConfirmDialog
         v-model:open="allowOpen"
         title="Änderungen erlauben?"
-        :description="`Claude kann dann auf „${site.name}“ alles tun, was dein SSH-Benutzer darf, auch Inhalte und Plugins löschen. Vor jeder Änderung wird die Datenbank gesichert, Dateien nicht.`"
+        :description="`Agenten können dann auf „${site.name}“ alles tun, was dein SSH-Benutzer darf, auch Inhalte und Plugins löschen. Vor jeder Änderung wird die Datenbank gesichert, Dateien nicht.`"
         confirm="Änderungen erlauben"
         :action="() => setAccess('write')"
       />
@@ -266,7 +332,7 @@ const details = computed(() => {
       />
       <ConfirmDialog
         v-model:open="kindOpen"
-        :title="site.kind === 'live' ? 'Als Testseite einordnen?' : 'Als echte Seite einordnen?'"
+        :title="site.kind === 'live' ? 'Als Testseite einordnen?' : 'Als Live-Seite einordnen?'"
         :description="site.kind === 'live' ? 'Vor Änderungen gibt es dann keine Sicherung mehr. Wähle das nur, wenn auf der Seite nichts verloren gehen kann.' : 'Vor jeder Änderung wird dann die Datenbank gesichert. Die Seite steht zuerst auf „Nur lesen“.'"
         confirm="Einordnung ändern"
         :danger="site.kind === 'live'"
@@ -302,6 +368,6 @@ const details = computed(() => {
           <Fingerprint v-if="key" :value="key" />
         </template>
       </ConfirmDialog>
-    </template>
+    </div>
   </AppPage>
 </template>

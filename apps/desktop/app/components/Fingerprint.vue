@@ -8,11 +8,11 @@ const parts = computed(() => {
 </script>
 
 <template>
-  <div class="rounded-md bg-elevated px-4 py-3">
+  <div class="rounded-lg bg-muted px-4 py-3">
     <p class="text-sm text-muted">
       {{ value.type }}, {{ parts.method }}
     </p>
-    <code class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-lg text-highlighted" :aria-label="value.fingerprint">
+    <code class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-[0.9375rem] leading-6 text-highlighted" :aria-label="value.fingerprint">
       <span v-for="(group, i) in parts.groups" :key="i">{{ group }}</span>
     </code>
   </div>

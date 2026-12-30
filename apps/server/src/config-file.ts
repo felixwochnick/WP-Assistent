@@ -4,7 +4,7 @@
  * be different, or the file is not understood, both functions throw and nothing may be written.
  */
 import { isDeepStrictEqual } from 'node:util';
-import { createScanner, findNodeAtLocation, parse as parseJsonc, parseTree, SyntaxKind, type Node, type ParseError } from 'jsonc-parser';
+import { createScanner, findNodeAtLocation, parse as parseJsonc, parseTree, type Node, type ParseError } from 'jsonc-parser';
 import { parse as parseToml, stringify as stringifyToml } from 'smol-toml';
 
 /** json: as the standard says · jsonc: with comments and trailing commas · toml */
@@ -93,7 +93,9 @@ function edited(text: string, edits: Edit[]): string {
 function commaAfter(text: string, from: number): number {
   const scanner = createScanner(text, true);
   scanner.setPosition(from);
-  return scanner.scan() === SyntaxKind.CommaToken ? scanner.getTokenOffset() : -1;
+  scanner.scan();
+  const at = scanner.getTokenOffset();
+  return text[at] === ',' ? at : -1;
 }
 
 const end = (n: Node) => n.offset + n.length;

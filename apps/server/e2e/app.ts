@@ -1,4 +1,4 @@
-/** The two programs that start WP-Assistent: the desktop app and Claude. */
+/** The two programs that start WP-Assistent: the desktop app and an agent. */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -45,15 +45,15 @@ export async function startApp(t: TestContext) {
 }
 
 /**
- * Claude with its entry from claude_desktop_config.json and the few variables that Claude Desktop passes on (HOME, PATH,
+ * An agent, here Claude Desktop, with its entry from claude_desktop_config.json and the few variables that Claude Desktop passes on (HOME, PATH,
  * USER …; the transport adds them): no address of the D-Bus and so of the keyring. XDG_RUNTIME_DIR is missing there as well,
  * but without it the test would end up in the session of the person who runs it.
  */
-export async function startClaude(t: TestContext, file: string) {
+export async function startAgent(t: TestContext, file: string) {
   const config = JSON.parse(file) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
   const entry = config.mcpServers['wp-assistant']!;
   assert.ok(process.env.DBUS_SESSION_BUS_ADDRESS && !entry.env.DBUS_SESSION_BUS_ADDRESS);
-  const client = new Client({ name: 'test', version: '1' });
+  const client = new Client({ name: 'claude-ai', version: '1' });
   await client.connect(new StdioClientTransport({ ...entry, env: { ...entry.env, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR! }, stderr: 'inherit' }));
   t.after(() => client.close());
   const ask = async (name: string, args: Record<string, unknown>) => {

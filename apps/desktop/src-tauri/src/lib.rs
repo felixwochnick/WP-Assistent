@@ -4,7 +4,7 @@
 //! Command line:
 //!   wp-assistant-app                      open the window
 //!   wp-assistant-app --background         start in the tray only (start of the computer)
-//!   wp-assistant-app mcp-stdio            MCP over stdin/stdout for Claude (no window)
+//!   wp-assistant-app mcp-stdio            MCP over stdin/stdout for agents (no window)
 //!   wp-assistant-app serve --background   the service without a window (started by mcp-stdio)
 
 mod sidecar;
