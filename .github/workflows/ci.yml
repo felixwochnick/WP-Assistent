@@ -15,14 +15,28 @@ concurrency:
 
 jobs:
   unit:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: pnpm }
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fish zsh
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fish zsh
+      - if: runner.os == 'macOS'
+        run: brew install --quiet fish
+      - name: A terminal for the tests (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          npm install --no-fund --no-audit --prefix "$RUNNER_TEMP/pty" node-pty@1.1.0
+          { echo "WPA_PTY=$RUNNER_TEMP\\pty\\node_modules\\node-pty"; echo "TEMP=$RUNNER_TEMP"; echo "TMP=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
       - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server'
       - run: pnpm test
 
@@ -110,3 +124,113 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'screenshots-${{ matrix.name }}', path: '${{ runner.temp }}/shots', retention-days: 7 }
+
+  # Parts of the app that only exist on these systems
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: apps/desktop/src-tauri }
+      - run: node scripts/build-desktop.mjs --stub
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: apps/desktop/src-tauri
+      - run: cargo test --locked
+        working-directory: apps/desktop/src-tauri
+
+  packages-mac-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: macos-arm64, node: 24 }
+          - { os: macos-15-intel, name: macos-x64, node: 24.23.0 } # not 24.24.0, see scripts/build-companion.mjs
+          - { os: windows-2025, name: windows-x64, node: 24 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ matrix.node }}', cache: pnpm }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: apps/desktop/src-tauri }
+      - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server' --filter '@wp-assistant/desktop'
+      # Twice for macOS: now and then making the disk image fails because the system still looks at the files.
+      - run: pnpm build:desktop || { [ "$RUNNER_OS" = macOS ] && pnpm build:desktop; }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 'package-${{ matrix.name }}'
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          retention-days: 7
+          if-no-files-found: error
+
+  # Installs these packages and uses them with a real WordPress.
+  installed:
+    needs: packages-mac-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: macos-arm64 }
+          - { os: macos-15-intel, name: macos-x64 }
+          - { os: windows-2025, name: windows-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    env:
+      WPA_SHOTS: ${{ github.workspace }}/shots
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server' --filter '@wp-assistant/desktop'
+      - uses: actions/download-artifact@v4
+        with: { name: 'package-${{ matrix.name }}', path: package }
+      - run: mkdir -p shots && ls -l package/ package/*
+      - name: Install (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          dmg="$(ls "$PWD"/package/dmg/*.dmg package/*.dmg 2>/dev/null | head -1)"
+          hdiutil attach -nobrowse -readonly "$dmg"
+          ditto /Volumes/WP-Assistent/WP-Assistent.app /Applications/WP-Assistent.app
+          hdiutil detach /Volumes/WP-Assistent
+          codesign --verify --deep --strict --verbose=2 /Applications/WP-Assistent.app
+          plutil -p /Applications/WP-Assistent.app/Contents/Info.plist
+          { echo "WPA_DMG=$dmg"; echo "WPA_PROGRAM=/Applications/WP-Assistent.app/Contents/MacOS/wp-assistant"; } >> "$GITHUB_ENV"
+      - name: Install (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem package -Recurse -Filter *-setup.exe).FullName
+          $p = Start-Process $setup /S -Wait -PassThru
+          if ($p.ExitCode) { throw "the installer ended with $($p.ExitCode)" }
+          $dir = "$env:LOCALAPPDATA\WP-Assistent"
+          Get-ChildItem $dir -Recurse | Format-Table FullName, Length
+          npm install --no-fund --no-audit --prefix "$env:RUNNER_TEMP\pty" node-pty@1.1.0
+          "WPA_INSTALLER=$setup", "WPA_PROGRAM=$dir\wp-assistant.exe", "WPA_PTY=$env:RUNNER_TEMP\pty\node_modules\node-pty" >> $env:GITHUB_ENV
+      - name: The program
+        run: '"$WPA_PROGRAM" version && "$WPA_PROGRAM" agent list'
+      - name: WordPress
+        run: node dev/wordpress/runner.mjs up > /dev/null
+      - run: node dev/wordpress/e2e.mjs
+      - name: Use the installed app
+        if: always()
+        run: node dev/wordpress/e2e.mjs packaged
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'screenshots-${{ matrix.name }}', path: shots, retention-days: 7 }

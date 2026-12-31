@@ -113,7 +113,9 @@ pub fn sidecar_path() -> PathBuf {
         return PathBuf::from(p);
     }
     let exe = std::env::current_exe().unwrap_or_default();
-    exe.parent().unwrap_or(Path::new("")).join("wp-assistant")
+    exe.parent()
+        .unwrap_or(Path::new(""))
+        .join(format!("wp-assistant{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// The command that starts this app: the AppImage file itself (its mount point changes with every start), otherwise this
@@ -165,6 +167,12 @@ fn command(args: &[OsString]) -> Command {
         };
     }
     cmd.env("WP_ASSISTANT_APP", app_launch_path());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     cmd
 }
 
@@ -176,6 +184,18 @@ pub fn become_service(args: &[OsString]) -> i32 {
     let err = command(args).exec();
     eprintln!("wp-assistant: cannot start {}: {err}", sidecar_path().display());
     1
+}
+
+/// In Windows agents start the service program itself. This is for entries made by hand.
+#[cfg(not(unix))]
+pub fn become_service(args: &[OsString]) -> i32 {
+    match command(args).status() {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(err) => {
+            eprintln!("wp-assistant: cannot start {}: {err}", sidecar_path().display());
+            1
+        }
+    }
 }
 
 fn random_secret() -> String {
@@ -434,6 +454,7 @@ mod tests {
         assert!(system_env(vars(), Some(OsStr::new("/"))).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_appimage_of_this_program_counts() {
         let image = |exe: &str, appdir: Option<&str>, appimage: Option<&str>| {

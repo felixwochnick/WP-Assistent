@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { startAgent, startApp } from '../../server/build/e2e/app.js';
-import { inContainer, instance, keyring } from '../../server/build/e2e/setup.js';
+import { instance, keyring, nextToWordPress } from '../../server/build/e2e/setup.js';
 import { openWindow } from '../test/page.mjs';
 
 const { site: direct, dockerHost: host } = instance;
@@ -152,7 +152,7 @@ test('a test site in a container, with a key', async (t) => {
   await click('Seite verbinden');
   await main.getByRole('heading', { name: 'Testseite im Container', level: 1 }).waitFor();
   assert.equal(await page.getByRole('radio', { name: 'Änderungen erlaubt' }).isChecked(), true);
-  const version = inContainer('wp', '--path=/var/www/html', '--allow-root', 'core', 'version').trim();
+  const version = nextToWordPress('wp', '--path=/var/www/html', '--allow-root', 'core', 'version').trim();
   await main.locator('dd').filter({ hasText: version }).waitFor();
   win.check();
 });

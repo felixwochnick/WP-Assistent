@@ -1,6 +1,6 @@
 {
   "name": "wp-assistant",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Desktop app that lets AI agents set up and maintain WordPress sites over SSH and WP-CLI.",
   "license": "MIT",

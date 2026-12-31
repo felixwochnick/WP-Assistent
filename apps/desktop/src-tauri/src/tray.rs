@@ -67,8 +67,31 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "quit" => app.exit(0),
             _ => {}
         });
+    // In macOS the system colours the icon: dark or light, like the menu bar.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_templated(tauri::include_image!("icons/menubar.png"));
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
+    }
+    // In Windows a click opens the window, the menu comes with the other button.
+    #[cfg(windows)]
+    {
+        use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+        builder = builder
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    crate::show_main_window(tray.app_handle());
+                }
+            });
     }
     builder.build(app)?;
     Ok(())

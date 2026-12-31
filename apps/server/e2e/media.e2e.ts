@@ -6,7 +6,8 @@ import { Readable } from 'node:stream';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
 import { openLocal } from '../src/media.js';
-import { dockerSite, inContainer, keySite, setup } from './setup.js';
+import { WINDOWS } from '../test/helpers.js';
+import { dockerSite, keySite, nextToWordPress, noDocker, setup } from './setup.js';
 
 /** A real PNG with random colours, so every upload has its own content. */
 function png(size: number): Buffer {
@@ -25,15 +26,15 @@ function png(size: number): Buffer {
   return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', zlib.deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
-const leftovers = () => inContainer('sh', '-c', 'ls -d /tmp/wp-assistant.* 2>/dev/null; true').trim();
+const leftovers = () => nextToWordPress('sh', '-c', 'ls -d /tmp/wp-assistant.* 2>/dev/null; true').trim();
 
 for (const [name, make] of [['directly', keySite], ['in a container', dockerSite]] as const) {
-  test(`a local picture becomes the featured image of a page: ${name}`, async (t) => {
+  test(`a local picture becomes the featured image of a page: ${name}`, { skip: make === dockerSite && noDocker }, async (t) => {
     const { assistant, add, home } = setup(t);
     const site = await add(make(`m-${crypto.randomBytes(3).toString('hex')}`));
     const folder = path.join(home, 'Bilder');
     fs.mkdirSync(folder);
-    const file = path.join(folder, `-Über uns "Team" ${name}.PNG`);
+    const file = path.join(folder, `-Über uns ${WINDOWS ? "'Team'" : '"Team"'} ${name}.PNG`);
     const picture = png(400);
     fs.writeFileSync(file, picture);
     await assert.rejects(assistant.upload(site.id, { file }), /approve/);

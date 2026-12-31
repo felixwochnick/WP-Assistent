@@ -10,17 +10,25 @@ import { newSite, type Site } from '../src/config.js';
 import { systemKeyring } from '../src/keyring.js';
 import { tryLock } from '../src/lock.js';
 import { createFolders, resolvePaths, type Paths } from '../src/paths.js';
+import { removeDir } from '../test/helpers.js';
 
 interface Access { host: string; port: number; user: string; keyFile: string }
 export interface Instance {
   url: string;
   wpPath: string;
-  /** kbdPort: here the server words the password question itself (keyboard-interactive). */
-  site: Access & { kbdPort: number; password: string };
-  dockerHost: Access & { container: string };
+  /** Runs something next to WordPress, past the program under test. */
+  exec: string[];
+  /**
+   * kbdPort: here the server words the password question itself (keyboard-interactive). owner: the name that the system gives
+   * the user. wp: the program.
+   */
+  site: Access & { kbdPort: number; password: string; owner: string; wp: string };
+  /** Not on every machine, see dev/wordpress/runner.mjs. */
+  dockerHost?: Access & { container: string };
 }
 if (!process.env.WPA_INSTANCE) throw new Error('start the tests with: pnpm test:e2e');
 export const instance = JSON.parse(process.env.WPA_INSTANCE) as Instance;
+export const noDocker = instance.dockerHost ? false : 'no Docker on this machine';
 
 /** The program as it is started from outside: the script, or the built executable (WPA_PROGRAM). */
 export const program: string[] = process.env.WPA_PROGRAM
@@ -42,7 +50,7 @@ export function setup(t: TestContext, opts: Partial<AssistantOptions> = {}): Set
   const assistant = new Assistant({ paths, askpass: [...program, 'askpass'], ...opts });
   t.after(async () => {
     for (const s of assistant.config.read().sites) await assistant.ssh.close(s);
-    fs.rmSync(home, { recursive: true, force: true });
+    removeDir(home);
   });
   return {
     home,
@@ -69,7 +77,7 @@ export const passwordSite = (id: string, kind: Site['kind'] = 'test'): Site => {
 };
 
 export const dockerSite = (id: string, kind: Site['kind'] = 'test'): Site => {
-  const { host, port, user, keyFile, container } = instance.dockerHost;
+  const { host, port, user, keyFile, container } = instance.dockerHost!;
   return newSite({
     id, name: id, kind, wp, ssh: { host, port, user, auth: 'key', identityFile: keyFile },
     docker: { command: '/opt/homebrew/bin/docker', container, user: 'www-data' },
@@ -94,5 +102,4 @@ export async function activating<T>(change: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Runs something in the WordPress container, past the program under test. */
-export const inContainer = (...args: string[]): string => execFileSync('docker', ['exec', instance.dockerHost.container, ...args], { encoding: 'utf8' });
+export const nextToWordPress = (...args: string[]): string => execFileSync(instance.exec[0]!, [...instance.exec.slice(1), ...args], { encoding: 'utf8' });

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,10 +7,13 @@ import { pathToFileURL } from 'node:url';
 
 export const WINDOWS = process.platform === 'win32';
 
-/** A folder that is gone after the test. */
+/** Windows needs a moment until a program that has ended lets go of its files. */
+export const removeDir = (dir: string): void => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+
+/** A folder that is gone after the test. In Windows TEMP has to be a folder outside of AppData, which cannot be approved. */
 export function tempDir(t: TestContext): string {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wpa-test-')));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
+  t.after(() => removeDir(dir));
   return dir;
 }
 
@@ -59,11 +62,20 @@ export async function inTerminal(command: readonly string[], env: NodeJS.Process
       pty.onExit(({ exitCode }) => setTimeout(() => resolve({ code: exitCode, out }), 100));
     });
   }
-  return new Promise((resolve) => {
-    const linux = ['-qec', command.map((a) => `'${a}'`).join(' '), '/dev/null'];
-    const child = spawn('script', process.platform === 'linux' ? linux : ['-q', '/dev/null', ...command], { env: { ...env, SHELL: '/bin/sh' } });
-    child.stdout.on('data', (d) => read(String(d), (t) => child.stdin.write(`${t}\n`)));
-    child.stderr.on('data', (d) => (out += d));
-    child.on('close', (code) => resolve({ code, out }));
-  });
+  // Not a pipe of Node, which is a socket: the `script` of macOS refuses that.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tty-'));
+  execFileSync('mkfifo', [path.join(dir, 'in')]);
+  const input = fs.openSync(path.join(dir, 'in'), 'r+');
+  try {
+    return await new Promise((resolve) => {
+      const linux = ['-qec', command.map((a) => `'${a}'`).join(' '), '/dev/null'];
+      const child = spawn('script', process.platform === 'linux' ? linux : ['-q', '/dev/null', ...command], { env: { ...env, SHELL: '/bin/sh' }, stdio: [input, 'pipe', 'pipe'] });
+      child.stdout!.on('data', (d) => read(String(d), (t) => fs.writeSync(input, `${t}\n`)));
+      child.stderr!.on('data', (d) => (out += d));
+      child.on('close', (code) => resolve({ code, out }));
+    });
+  } finally {
+    fs.closeSync(input);
+    removeDir(dir);
+  }
 }

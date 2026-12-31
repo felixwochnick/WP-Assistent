@@ -10,6 +10,7 @@ import type { TestContext } from 'node:test';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import type { ActionInput, ActionName, ActionOutput, Answer } from '../src/api.js';
+import { removeDir } from '../test/helpers.js';
 import { program } from './setup.js';
 
 /** `wp-assistant --app` as the desktop app starts it, with an own configuration. */
@@ -24,7 +25,7 @@ export async function startApp(t: TestContext) {
   };
   t.after(async () => {
     await quit();
-    fs.rmSync(home, { recursive: true, force: true });
+    removeDir(home);
   });
   const line = await readline.createInterface(child.stdout)[Symbol.asyncIterator]().next();
   const { event, url } = JSON.parse(line.value as string) as { event: string; url: string };
@@ -46,15 +47,16 @@ export async function startApp(t: TestContext) {
 
 /**
  * An agent, here Claude Desktop, with its entry from claude_desktop_config.json and the few variables that Claude Desktop passes on (HOME, PATH,
- * USER …; the transport adds them): no address of the D-Bus and so of the keyring. XDG_RUNTIME_DIR is missing there as well,
+ * USER …; the transport adds them): on Linux no address of the D-Bus and so of the keyring. XDG_RUNTIME_DIR is missing there as well,
  * but without it the test would end up in the session of the person who runs it.
  */
 export async function startAgent(t: TestContext, file: string) {
   const config = JSON.parse(file) as { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
   const entry = config.mcpServers['wp-assistant']!;
-  assert.ok(process.env.DBUS_SESSION_BUS_ADDRESS && !entry.env.DBUS_SESSION_BUS_ADDRESS);
+  if (process.platform === 'linux') assert.ok(process.env.DBUS_SESSION_BUS_ADDRESS && !entry.env.DBUS_SESSION_BUS_ADDRESS);
+  const { XDG_RUNTIME_DIR } = process.env;
   const client = new Client({ name: 'claude-ai', version: '1' });
-  await client.connect(new StdioClientTransport({ ...entry, env: { ...entry.env, XDG_RUNTIME_DIR: process.env.XDG_RUNTIME_DIR! }, stderr: 'inherit' }));
+  await client.connect(new StdioClientTransport({ ...entry, env: { ...entry.env, ...(XDG_RUNTIME_DIR ? { XDG_RUNTIME_DIR } : {}) }, stderr: 'inherit' }));
   t.after(() => client.close());
   const ask = async (name: string, args: Record<string, unknown>) => {
     const r = (await client.callTool({ name, arguments: args })) as { isError?: boolean; content: { text: string }[] };

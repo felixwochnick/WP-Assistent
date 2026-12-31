@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { startApp } from './app.js';
-import { instance, keyring, program } from './setup.js';
+import { instance, keyring, noDocker, program } from './setup.js';
 
-const { site: direct, dockerHost: host } = instance;
+const { site: direct } = instance;
 
 test('connects a live site with a password, changes it and puts it back', async (t) => {
   const { home, ask, value, quit, answers } = await startApp(t);
@@ -52,7 +52,8 @@ test('connects a live site with a password, changes it and puts it back', async 
   }
 });
 
-test('connects a site in a container with a key; stopping in between leaves nothing behind', async (t) => {
+test('connects a site in a container with a key; stopping in between leaves nothing behind', { skip: noDocker }, async (t) => {
+  const host = instance.dockerHost!;
   const { value, quit } = await startApp(t);
   const ssh = { host: host.host, port: host.port, user: host.user, auth: 'key', identityFile: host.keyFile };
   const { id, fingerprint } = await value('connect-scan', { name: 'Test im Container', ssh });

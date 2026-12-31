@@ -5,6 +5,7 @@
  *   node dev/wordpress/instance.mjs up      start, install WordPress, print the access data as JSON
  *   node dev/wordpress/instance.mjs down    remove containers, network and access data
  *   node dev/wordpress/instance.mjs inside  the access data for a container in the network wp-assistant-dev_default
+ * On the macOS and Windows machines of GitHub runner.mjs does this.
  *
  * Password and key are made anew by every `up` and stay in a folder of the system's temporary directory.
  */
@@ -78,7 +79,9 @@ export async function up() {
     source: source(),
     url,
     wpPath: WP_PATH,
-    site: { host: '127.0.0.1', port: ports.ssh, kbdPort: ports.kbd, user: 'web', password, keyFile },
+    /** Runs something next to WordPress, past the program under test. */
+    exec: ['docker', 'exec', SITE],
+    site: { host: '127.0.0.1', port: ports.ssh, kbdPort: ports.kbd, user: 'web', owner: 'www-data', wp: '/usr/local/bin/wp', password, keyFile },
     dockerHost: { host: '127.0.0.1', port: ports.host, user: 'admin', keyFile, container: SITE },
   };
   fs.writeFileSync(path.join(state, 'instance.json'), JSON.stringify(instance, null, 2), { mode: 0o600 });
