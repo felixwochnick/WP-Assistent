@@ -61,6 +61,9 @@ async function windows() {
   log('Docker');
   linux(`set -e
     export DEBIAN_FRONTEND=noninteractive
+    # The mirror next to the machines of GitHub: from the usual one this can take ten minutes. The machine is thrown away, so nothing has to be safe on its disk.
+    sed -i -E 's#http://(archive|security)\\.ubuntu\\.com#http://azure.archive.ubuntu.com#' /etc/apt/sources.list.d/ubuntu.sources
+    echo force-unsafe-io > /etc/dpkg/dpkg.cfg.d/ci
     apt-get update -qq
     apt-get install -y -qq --no-install-recommends docker.io docker-compose-v2 docker-buildx openssh-client curl xz-utils >/dev/null
     curl -fsSL https://nodejs.org/dist/${NODE}/node-${NODE}-linux-x64.tar.xz | tar -xJ -C /usr/local --strip-components=1

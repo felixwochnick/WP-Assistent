@@ -57,5 +57,6 @@ GitHub Actions baut die Pakete, installiert sie auf einem frischen Rechner und b
 WordPress läuft unter Windows im selben Docker-Aufbau wie unter Linux, in WSL. Unter macOS startet Docker auf den Rechnern von
 GitHub nicht zuverlässig, also laufen PHP, MySQL und WP-CLI dort direkt (`dev/wordpress/runner.mjs`).
 
-**Nicht geprüft:** die Hinweise beim ersten Start, das Symbol in der Leiste mit der Maus, die Auswahl von Ordnern im Dialog des
-Systems, Claude Desktop und die anderen Agenten selbst, Windows 10 und 11 als solche (geprüft wird Windows Server 2025).
+**Nicht geprüft:** „Dennoch öffnen“ unter macOS (die Meldung davor erscheint wie in der README beschrieben), der Hinweis von
+Windows beim ersten Start, das Symbol in der Leiste mit der Maus, die Auswahl von Ordnern im Dialog des Systems, Claude Desktop
+und die anderen Agenten selbst, Windows 10 und 11 als solche (geprüft wird Windows Server 2025).
