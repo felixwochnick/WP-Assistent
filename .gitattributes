@@ -1,0 +1,2 @@
+# The same line ends everywhere: scripts of the test containers would not run with those of Windows.
+* text=auto eol=lf
