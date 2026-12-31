@@ -6,7 +6,12 @@
 //!   wp-assistant-app --background         start in the tray only (start of the computer)
 //!   wp-assistant-app mcp-stdio            MCP over stdin/stdout for agents (no window)
 //!   wp-assistant-app serve --background   the service without a window (started by mcp-stdio)
+//!   wp-assistant-app credential …         Windows: passwords in the Credential Manager, see credentials.rs
 
+#[cfg(windows)]
+mod credentials;
+#[cfg(target_os = "macos")]
+mod mac;
 mod sidecar;
 mod tray;
 
@@ -19,6 +24,9 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 pub fn show_main_window(app: &AppHandle) {
+    // Started at login the app has no icon in the Dock until its window is needed.
+    #[cfg(target_os = "macos")]
+    let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -146,6 +154,10 @@ pub fn run() {
     if args.get(1).is_some_and(|a| a == "mcp-stdio" || a == "serve") {
         std::process::exit(sidecar::become_service(&args[1..]));
     }
+    #[cfg(windows)]
+    if args.get(1).is_some_and(|a| a == "credential") {
+        std::process::exit(credentials::run(&args[2..]));
+    }
     let background = args.iter().any(|a| a == "--background");
 
     let app = tauri::Builder::default()
@@ -160,6 +172,19 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             app.manage(Sidecar::default());
+            #[cfg(target_os = "macos")]
+            {
+                app.set_menu(mac::menu(&handle)?)?;
+                if mac::needs_moving(&std::env::current_exe().unwrap_or_default()) {
+                    let text = "Zieh WP-Assistent in den Ordner „Programme“ und öffne es dort. Hier würden deine Agenten es nicht wiederfinden.";
+                    let quit = handle.clone();
+                    handle.dialog().message(text).title("WP-Assistent").show(move |_| quit.exit(0));
+                    return Ok(());
+                }
+                if background {
+                    app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+                }
+            }
             // Without a tray (e.g. GNOME without the AppIndicator extension) the window is the only way in.
             if !tray::host_available() {
                 eprintln!("wp-assistant: no tray on this desktop, the window is minimized instead of hidden");
@@ -176,6 +201,10 @@ pub fn run() {
             // Closing the window keeps the app running: hidden in the tray, or minimized where there is no tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                #[cfg(target_os = "macos")]
+                if window.is_fullscreen().unwrap_or(false) {
+                    return mac::hide_from_full_screen(window.clone());
+                }
                 let _ = if window.app_handle().tray_by_id(tray::TRAY_ID).is_some() {
                     window.hide()
                 } else {
@@ -198,9 +227,23 @@ pub fn run() {
         .expect("error while building the app");
 
     app.run(|app, event| match event {
-        RunEvent::Exit => app.state::<Sidecar>().stop(),
+        RunEvent::Exit => {
+            // Somebody may open the app again while this one is still ending. The new one must not find this one: it would end
+            // itself.
+            tauri_plugin_single_instance::destroy(app);
+            // macOS hands a click on the app to this process as long as it is there, so it does not wait for the service.
+            let patience = if cfg!(target_os = "macos") {
+                Duration::ZERO
+            } else {
+                sidecar::PATIENCE
+            };
+            app.state::<Sidecar>().stop(patience);
+        }
         // The app only ends through "Beenden" (an exit with a code), never because its window went away.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+        // A click on the icon in the Dock.
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => show_main_window(app),
         _ => {}
     });
 }

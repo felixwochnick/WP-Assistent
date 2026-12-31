@@ -22,6 +22,8 @@ use tauri::{AppHandle, Emitter, Manager};
 /// Restarts after a crash within this window; more than `MAX_RESTARTS` and we give up and show the error.
 const RESTART_WINDOW: Duration = Duration::from_secs(120);
 const MAX_RESTARTS: usize = 4;
+/// How long to wait for the program when it is asked to stop.
+pub const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -113,7 +115,9 @@ pub fn sidecar_path() -> PathBuf {
         return PathBuf::from(p);
     }
     let exe = std::env::current_exe().unwrap_or_default();
-    exe.parent().unwrap_or(Path::new("")).join("wp-assistant")
+    exe.parent()
+        .unwrap_or(Path::new(""))
+        .join(format!("wp-assistant{}", std::env::consts::EXE_SUFFIX))
 }
 
 /// The command that starts this app: the AppImage file itself (its mount point changes with every start), otherwise this
@@ -165,6 +169,12 @@ fn command(args: &[OsString]) -> Command {
         };
     }
     cmd.env("WP_ASSISTANT_APP", app_launch_path());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
     cmd
 }
 
@@ -176,6 +186,18 @@ pub fn become_service(args: &[OsString]) -> i32 {
     let err = command(args).exec();
     eprintln!("wp-assistant: cannot start {}: {err}", sidecar_path().display());
     1
+}
+
+/// In Windows agents start the service program itself. This is for entries made by hand.
+#[cfg(not(unix))]
+pub fn become_service(args: &[OsString]) -> i32 {
+    match command(args).status() {
+        Ok(status) => status.code().unwrap_or(1),
+        Err(err) => {
+            eprintln!("wp-assistant: cannot start {}: {err}", sidecar_path().display());
+            1
+        }
+    }
 }
 
 fn random_secret() -> String {
@@ -326,20 +348,20 @@ impl Sidecar {
     }
 
     /// Ask the program to stop by closing its stdin. Usually it is gone at once; when it still finishes a change of a site,
-    /// it goes on by itself.
-    pub fn stop(&self) {
+    /// it goes on by itself, without somebody waiting for it.
+    pub fn stop(&self, patience: Duration) {
         let mut inner = self.inner.lock().unwrap();
         inner.stopping = true;
         inner.stdin = None;
         if let Some(mut child) = inner.child.take() {
-            wait(&mut child, Duration::from_secs(2));
+            wait(&mut child, patience);
         }
         inner.status = ServerStatus::new(ServerState::Stopped);
     }
 
     /// Start again (button "Erneut versuchen" after an error).
     pub fn restart(&self, app: &AppHandle) {
-        self.stop();
+        self.stop(PATIENCE);
         self.inner.lock().unwrap().restarts.clear();
         self.start(app);
     }
@@ -434,6 +456,7 @@ mod tests {
         assert!(system_env(vars(), Some(OsStr::new("/"))).is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn only_the_appimage_of_this_program_counts() {
         let image = |exe: &str, appdir: Option<&str>, appimage: Option<&str>| {

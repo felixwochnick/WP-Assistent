@@ -2,7 +2,7 @@
 import { version } from '../../package.json'
 
 const LEAD = 'Über WP-Assistent kommt dein Agent per SSH und WP-CLI auf deine Seiten und die deiner Kunden. Live-Seiten kann er zuerst nur lesen. Erlaubst du Änderungen, sichert die App vor jeder die Datenbank.'
-const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot', 'Gemini CLI']
+const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot']
 
 const MEDIA = [
   { title: 'Von deinem Rechner', text: 'Nur aus Ordnern, die du freigibst. Versteckte Dateien bleiben außen vor. Ein Bild, das du nur in den Chat ziehst, kommt bei WP-Assistent nicht an.' },
@@ -21,23 +21,23 @@ const SAFETY = [
   { title: 'Änderungen erlaubst du von Hand', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso für Testseiten, freigegebene Ordner und das Zurückspielen oder Löschen von Sicherungen. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug dafür bekommen Agenten nicht.' },
   { title: 'Sicherung vor jeder Änderung', text: 'Vor jeder Änderung einer Live-Seite wird ihre Datenbank auf deinem Rechner gesichert. Klappt das nicht, passiert auf der Seite nichts. Die letzten zehn Sicherungen je Seite bleiben, die Zahl kannst du ändern. Spielst du eine zurück, wird der aktuelle Stand vorher auch gesichert.' },
   { title: 'Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Agent, Ergebnis und zugehöriger Sicherung. Abgelehnte Befehle stehen ebenfalls darin.' },
-  { title: 'Passwort im Schlüsselbund', text: 'Ein SSH-Passwort liegt nur im Schlüsselbund deines Systems. Agenten, Protokoll und Konfiguration sehen es nie. Die Anmeldung mit SSH-Schlüssel geht genauso.' },
+  { title: 'Passwort im Schlüsselbund', text: 'Ein SSH-Passwort liegt nur im Schlüsselbund deines Systems. WP-Assistent gibt es keinem Agenten und schreibt es weder ins Protokoll noch in die Konfiguration. Die Anmeldung mit SSH-Schlüssel geht genauso.' },
   { title: 'Bestätigter Server', text: 'Beim Verbinden zeigt die App den Fingerabdruck des Servers, und du bestätigst ihn. Ändert er sich später, bricht die Verbindung ab.' },
   { title: 'Läuft auf deinem Rechner', text: 'WP-Assistent braucht kein Plugin auf der Seite und ist nur auf deinem Rechner erreichbar. Zum Server geht es mit dem SSH-Programm deines Systems.' }
 ]
 
 const LIMITS = [
   { title: 'Erlaubte Änderungen reichen so weit wie dein SSH-Benutzer', text: 'Ein Agent kann dann alles, was dieser Benutzer kann, auch PHP ausführen. Bei einem Hosting-Paket betrifft das womöglich weitere Seiten im selben Paket.' },
-  { title: 'Die Bestätigung lässt sich absichtlich umgehen', text: 'Ein Agent, der auf deinem Rechner mit deinen Rechten läuft, käme zum Beispiel über die Konfigurationsdatei daran vorbei. Erlaube ihm Befehle mit `wp-assistant` deshalb nicht dauerhaft.' },
+  { title: 'Die Bestätigung lässt sich absichtlich umgehen', text: 'Ein Agent, der auf deinem Rechner mit deinen Rechten läuft, käme zum Beispiel über die Konfigurationsdatei daran vorbei. Auch Passwörter im Schlüsselbund könnte er abfragen. Erlaube ihm Befehle mit `wp-assistant` deshalb nicht dauerhaft.' },
   { title: 'Was ein Agent liest, geht an seinen Anbieter', text: 'Das können personenbezogene Daten und Bestellungen sein oder Schlüssel, die ein Plugin in seinen Optionen ablegt. Kläre das, bevor du solche Seiten verbindest.' },
   { title: 'Gesichert wird nur die Datenbank', text: 'Gelöschte Dateien kommen damit nicht zurück, hochgeladene verschwinden nicht. Tabellen, die erst nach der Sicherung entstanden sind, bleiben stehen.' },
   { title: 'Testseiten werden nicht gesichert', text: 'Agenten dürfen sie sofort ändern. Ordne eine Seite, auf die es ankommt, deshalb immer als Live ein.' },
-  { title: 'Nicht in dieser Version', text: 'Agenten im Browser oder auf dem Handy, Hoster ohne SSH, Umzug zu einem anderen Hoster, gekaufte Plugins als ZIP-Datei und Windows.' }
+  { title: 'Nicht in dieser Version', text: 'Agenten im Browser oder auf dem Handy, Hoster ohne SSH, Umzug zu einem anderen Hoster und gekaufte Plugins als ZIP-Datei.' }
 ]
 
 const NEEDS = [
-  'Linux mit `ssh`',
-  'Für die Anmeldung mit Passwort: ein Schlüsselbund (GNOME, KDE) und `secret-tool`, im Paket `libsecret-tools` (Debian, Ubuntu) oder `libsecret` (Arch, Fedora)',
+  'macOS ab 13.5, Windows 10 oder 11 (x64) oder Linux, mit dem `ssh` des Systems',
+  'Unter Linux für die Anmeldung mit Passwort: ein Schlüsselbund (GNOME, KDE) und `secret-tool`, im Paket `libsecret-tools` (Debian, Ubuntu) oder `libsecret` (Arch, Fedora)',
   'Eine WordPress-Seite mit SSH-Zugang und WP-CLI, direkt auf dem Server oder in einem Docker-Container',
   'Ein Agent aus der Liste oben'
 ]
@@ -50,9 +50,10 @@ wp-assistant log
 wp-assistant help`
 
 const STATUS = [
-  { part: 'App und Befehlszeile für Linux', state: 'Vorhanden', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
-  { part: 'Seiten bei einem Hoster', state: 'Nicht getestet', text: 'Eine Prüfung ist geplant.' },
-  { part: 'macOS auf Apple Silicon', state: 'Geplant', text: 'Kommt nach Linux.' }
+  { part: 'Linux', state: 'Vorhanden', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
+  { part: 'macOS und Windows', state: 'Neu', text: 'Automatisch getestet, von der Installation bis zum Zurückspielen einer Sicherung. Mit Claude Desktop, Codex oder Cursor selbst noch nicht ausprobiert.' },
+  { part: 'Signierte Pakete', state: 'Offen', text: 'macOS und Windows halten die App beim ersten Start auf. Die Anleitung im Repository beschreibt, wie du sie öffnest.' },
+  { part: 'Seiten bei einem Hoster', state: 'Nicht getestet', text: 'Eine Prüfung ist geplant.' }
 ]
 </script>
 
@@ -88,7 +89,7 @@ const STATUS = [
             und weiteren mit MCP
           </p>
           <p class="max-sm:mt-2 max-sm:w-full xl:ml-auto">
-            <a href="#stand" class="link font-medium!">Vorabversion {{ version }} für Linux</a>
+            <a href="#stand" class="link font-medium!">Vorabversion {{ version }} für macOS, Windows, Linux</a>
           </p>
         </div>
       </UContainer>
@@ -212,7 +213,7 @@ const STATUS = [
     <PageSection
       id="einrichtung"
       title="Einrichtung"
-      text="Bisher unter Linux. Fang mit einer Testseite an."
+      text="Die Schritte in der App sind unter macOS, Windows und Linux gleich. Fang mit einer Testseite an."
     >
 
       <div class="mt-10 grid gap-y-12 lg:mt-14 lg:grid-cols-[7fr_13fr]">
@@ -230,7 +231,8 @@ const STATUS = [
             <h3>App besorgen</h3>
             <p>
               Einen Download gibt es hier noch nicht. Vorabversionen erscheinen im <a :href="REPO" class="link">Repository</a>.
-              Dort steht auch, wie du die App aus dem Quelltext baust.
+              Dort steht auch, wie du sie unter macOS und Windows zum ersten Mal öffnest. Sie sind nicht signiert, deshalb
+              halten beide Systeme sie auf.
             </p>
           </li>
           <li>

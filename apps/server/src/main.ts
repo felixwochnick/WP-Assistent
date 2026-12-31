@@ -1,4 +1,5 @@
 /** The command line. Texts for people are German. */
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -70,8 +71,9 @@ const STATES: Record<ClientState, string> = { off: 'nicht verbunden', connected:
 /** Returns the exit code. */
 export async function main(argv: readonly string[]): Promise<number> {
   const command = argv[0] ?? 'help';
-  if (command === 'askpass') {
-    const r = await runAskpass(argv[1] ?? '', process.env, systemKeyring());
+  // In Windows ssh starts this program itself, with nothing but its question, see Ssh.askpassProgram.
+  if (command === 'askpass' || process.env[ASKPASS_ENV]) {
+    const r = await runAskpass(argv.at(-1) ?? '', process.env, systemKeyring());
     if (r.error) process.stderr.write(`${r.error}\n`);
     process.stdout.write(r.out);
     // Started by ssh (never by hand): without an answer ssh must not go on, see runAskpass.
@@ -86,7 +88,7 @@ export async function main(argv: readonly string[]): Promise<number> {
   const terminal = new Terminal();
   try {
     if (command === 'mcp-stdio') {
-      await runStdio(paths, [...launcher(), 'serve', '--background']);
+      await runStdio(paths, [...launcher(), 'serve', '--background', ...(process.platform === 'win32' ? ['--detach'] : [])]);
       return -1; // runs until the agent closes the connection
     }
     if (command === 'mcp-config') {
@@ -97,6 +99,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     const assistant = new Assistant({ paths, askpass: [...self(), 'askpass'] });
     if (command === '--app') {
       await runApp({ paths, assistant, keyring: systemKeyring(), secret: takeSecret(process.env), input: process.stdin, emit: (event) => print(JSON.stringify(event)) });
+      return 0;
+    }
+    if (command === 'serve' && argv.includes('--detach')) {
+      // Windows: some agents end everything that they have started and what that has started in turn. The service is for
+      // all agents, so nobody may be its parent: this process, which is in between, ends at once.
+      spawn(self()[0]!, [...self().slice(1), ...argv.filter((a) => a !== '--detach')], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
       return 0;
     }
     if (command === 'serve') {
@@ -224,7 +232,7 @@ export async function main(argv: readonly string[]): Promise<number> {
       }
       case 'folder remove': {
         const folder = path.resolve(need(name, 'Der Ordner'));
-        const real = fs.existsSync(folder) ? fs.realpathSync(folder) : folder;
+        const real = fs.existsSync(folder) ? fs.realpathSync.native(folder) : folder;
         if (!assistant.config.read().mediaFolders.includes(real)) throw new UserError(`${real} ist nicht freigegeben.`);
         assistant.config.update((c) => (c.mediaFolders = c.mediaFolders.filter((f) => f !== real)));
         print(`${real} ist nicht mehr freigegeben.`);

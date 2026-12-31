@@ -3,13 +3,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { activating, dockerSite, inContainer, instance, keyring, keySite, passwordSite, setup } from './setup.js';
+import { activating, dockerSite, instance, keyring, keySite, nextToWordPress, noDocker, passwordSite, setup } from './setup.js';
 
 const unique = () => crypto.randomBytes(4).toString('hex');
 const NASTY = `a'b\\'; touch /tmp/pwned; ' $(touch /tmp/pwned) \`touch /tmp/pwned\` "ü" \\ %s\nzweite Zeile`;
 
 for (const [name, make, plugin] of [['directly, with a password', passwordSite, 'hello-dolly'], ['in a container, through a fish shell', dockerSite, 'classic-editor']] as const) {
-  test(`installs a plugin and keeps special characters: ${name}`, async (t) => {
+  test(`installs a plugin and keeps special characters: ${name}`, { skip: make === dockerSite && noDocker }, async (t) => {
     const { assistant, add } = setup(t);
     const site = await add(make(`w-${unique()}`));
     if (site.ssh.auth === 'password') await keyring.set(site.id, instance.site.password);
@@ -23,7 +23,7 @@ for (const [name, make, plugin] of [['directly, with a password', passwordSite, 
     const option = `wpa_${unique()}`;
     assert.equal((await assistant.write(site.id, ['option', 'update', option, NASTY])).exitCode, 0);
     assert.equal((await assistant.read(site.id, ['option', 'get', option])).stdout, `${NASTY}\n`);
-    assert.throws(() => inContainer('test', '-e', '/tmp/pwned'));
+    assert.throws(() => nextToWordPress('test', '-e', '/tmp/pwned'));
 
     const content = `<!-- wp:paragraph --><p>${'Ä$`\'"\\ '.repeat(30_000)}</p><!-- /wp:paragraph -->`;
     const post = await assistant.write(site.id, ['post', 'create', '-', '--post_title=Lang', '--post_status=publish', '--porcelain'], content);
@@ -38,20 +38,23 @@ for (const [name, make, plugin] of [['directly, with a password', passwordSite, 
   });
 }
 
-test('finds WP-CLI, Docker and WordPress on its own', async (t) => {
+test('finds WP-CLI and WordPress on its own', async (t) => {
   const { assistant, add } = setup(t);
   const site = await add(keySite('find'));
   const direct = await assistant.wordpress.find(site);
-  assert.equal(direct.wp[0], '/usr/local/bin/wp');
-  assert.deepEqual(direct.installations, [{ path: instance.wpPath, owner: 'www-data' }]);
+  assert.equal(direct.wp[0], instance.site.wp);
+  assert.deepEqual(direct.installations, [{ path: instance.wpPath, owner: instance.site.owner }]);
+});
 
+test('finds Docker, and WordPress in a container', { skip: noDocker }, async (t) => {
+  const { assistant, add } = setup(t);
   const host = dockerSite('find-host');
   const { docker, ...login } = await add(host);
   const onHost = await assistant.wordpress.find(login);
   assert.deepEqual(onHost.docker, ['/opt/homebrew/bin/docker']);
   assert.deepEqual(onHost.wp, []);
   const containers = await assistant.wordpress.containers(login, onHost.docker[0]!);
-  assert.ok(containers.some((c) => c.name === instance.dockerHost.container));
+  assert.ok(containers.some((c) => c.name === host.docker!.container));
   const inside = await assistant.wordpress.find({ ...login, docker: { command: onHost.docker[0]!, container: docker!.container } });
   assert.equal(inside.installations[0]?.path, instance.wpPath);
 });
@@ -76,14 +79,14 @@ test('without a complete backup nothing changes on a live site', async (t) => {
   // a wp that fails, one that is cut off, one that prints nothing – but would run the change
   for (const [script, why] of [['exit 1', /fehlgeschlagen/], ['echo "CREATE TABLE x"', /unvollständig/], ['true', /unvollständig/]] as const) {
     const wp = `/tmp/wp-${unique()}`;
-    inContainer('sh', '-c', `printf '%s\\n' '#!/bin/sh' 'case "$*" in *"db export"*) ${script}; exit ;; esac' 'exec wp "$@"' > ${wp} && chmod 755 ${wp}`);
+    nextToWordPress('sh', '-c', `printf '%s\\n' '#!/bin/sh' 'case "$*" in *"db export"*) ${script}; exit ;; esac' 'exec wp "$@"' > ${wp} && chmod 755 ${wp}`);
     assistant.config.update((c) => {
       c.sites[0]!.access = 'write';
       c.sites[0]!.wp.command = [wp];
     });
     await assert.rejects(assistant.write(site.id, ['option', 'update', option, '1']), why);
     assert.notEqual((await assistant.read(site.id, ['option', 'get', option])).exitCode, 0);
-    inContainer('rm', wp);
+    nextToWordPress('rm', wp);
   }
   assert.deepEqual(fs.readdirSync(path.join(paths.data, 'backups', site.id)), [], 'no half backups');
 });

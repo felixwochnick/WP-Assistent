@@ -8,6 +8,8 @@ import { writeFileAtomic } from './paths.js';
 // Nothing may begin with "-": ssh and docker would read it as an option.
 const word = (what: string) => z.string().regex(/^[A-Za-z0-9_][A-Za-z0-9_.@+-]*$/, `${what}: only letters, digits and . _ - @ +`);
 const absolute = z.string().regex(/^\/[^\0\r\n]*$/, 'an absolute path is needed');
+/** On this computer; with Windows C:\… or \\server\… */
+const local = z.string().regex(process.platform === 'win32' ? /^([A-Za-z]:[\\/]|\\\\)[^\0\r\n]*$/ : /^\/[^\0\r\n]*$/, 'an absolute path is needed');
 const program = z.string().regex(/^[A-Za-z0-9_~/.][^\0\r\n]*$/, 'a program is needed');
 
 export const siteSchema = z.object({
@@ -20,7 +22,7 @@ export const siteSchema = z.object({
     port: z.number().int().min(1).max(65535).optional(),
     user: word('user').optional(),
     auth: z.enum(['key', 'password']),
-    identityFile: absolute.optional(),
+    identityFile: local.optional(),
   }),
   wp: z.object({ path: absolute, command: z.array(program).min(1).max(5) }),
   docker: z.object({ command: program, container: word('container'), user: word('user').optional() }).optional(),
@@ -31,7 +33,7 @@ export type SiteInput = Omit<Site, 'access'>;
 const configSchema = z.object({
   version: z.literal(1),
   sites: z.array(siteSchema),
-  mediaFolders: z.array(absolute),
+  mediaFolders: z.array(local),
   keepBackups: z.number().int().min(1).max(100),
 });
 export type Config = z.infer<typeof configSchema>;

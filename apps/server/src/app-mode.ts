@@ -97,7 +97,7 @@ export async function runApp({ paths, assistant, keyring, secret, input, emit }:
     return answer(api.actions, req.params.action, req.body);
   });
   try {
-    autostart.repair();
+    await autostart.repair();
   } catch (err) {
     process.stderr.write(`autostart: ${messageOf(err)}\n`);
   }

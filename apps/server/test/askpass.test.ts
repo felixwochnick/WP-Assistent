@@ -19,8 +19,8 @@ test('answers only the password question of its own server', () => {
   ]) assert.equal(answerFor(no, target), false, no);
 });
 
-test('prints the password for ssh once, or nothing', async (t) => {
-  const ticket = path.join(tempDir(t), 'ticket');
+test('prints the password for ssh once, or nothing', async () => {
+  const ticket = path.join(tempDir(), 'ticket');
   const keyring = { get: async (id: string) => (id === 's' ? 'geheim' : null), set: async () => {}, delete: async () => {} };
   const env = (change = {}) => ({ [ASKPASS_ENV]: JSON.stringify({ ...target, ticket, ...change }) });
   fs.writeFileSync(ticket, '');

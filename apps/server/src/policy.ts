@@ -40,8 +40,13 @@ const READ_COMMANDS = new Set(
     .map((s) => s.trim()),
 );
 
-/** The whole command is one argument for ssh, and Linux allows 128 KB. The rest is for the way to WP-CLI on the server. */
-const MAX_LINE = 120_000;
+/**
+ * The whole command is one argument for ssh. Linux allows 128 KB for that; Windows 32,767 characters for the complete line,
+ * where a quotation mark and a backslash can count twice. The rest is for the options of ssh and the way to WP-CLI on the server.
+ */
+export function tooLong(line: string, platform = process.platform): boolean {
+  return platform === 'win32' ? line.length + (line.match(/["\\]/g)?.length ?? 0) > 30_000 : Buffer.byteLength(line) > 120_000;
+}
 
 /** What `user get` and `user list` may show: not the password hash and the key for a new password. */
 const USER_FIELDS = new Set('id login nicename email url registered status display_name roles first_name last_name nickname locale spam deleted'.split(' '));
@@ -65,7 +70,7 @@ export function isReadCommand(args: readonly string[]): boolean {
 
 /** Throws a UserError when the arguments are not allowed. */
 export function checkArgs(args: readonly string[], mode: 'read' | 'write'): void {
-  if (Buffer.byteLength(quote(args)) > MAX_LINE) throw new RefusedError('The command is too long. Pass long content through stdin (wp_write) and use "-" in its place.', 'Der Befehl ist zu lang.');
+  if (tooLong(quote(args))) throw new RefusedError('The command is too long. Pass long content through stdin (wp_write) and use "-" in its place.', 'Der Befehl ist zu lang.');
   for (const arg of args) {
     const name = optionName(arg);
     if (name === null) continue;

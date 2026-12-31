@@ -8,6 +8,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { resolvePaths } from '../src/paths.js';
 import { findService } from '../src/service.js';
+import { inTerminal, noTerminal, removeDir } from '../test/helpers.js';
 import { startAgent } from './app.js';
 import { activating, instance, keyring, program } from './setup.js';
 
@@ -19,7 +20,7 @@ function startProgram(t: TestContext) {
     const s = await service();
     if (s) process.kill(s.pid);
     for (let i = 0; i < 50 && (await service()); i++) await new Promise((r) => setTimeout(r, 100));
-    fs.rmSync(home, { recursive: true, force: true });
+    removeDir(home);
   });
   const wpa = (args: string[], input = '') =>
     new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
@@ -33,25 +34,16 @@ function startProgram(t: TestContext) {
     });
   /** A person in a terminal, who answers every question with yes and knows the password. */
   const person = (args: string[], password = '') =>
-    new Promise<{ code: number | null; out: string }>((resolve) => {
-      const child = spawn('script', ['-qec', [...program, ...args].map((a) => `'${a}'`).join(' '), '/dev/null'], { env: { ...env, SHELL: '/bin/sh' } });
-      let out = '';
-      let answered = 0;
-      child.stdout.on('data', (d) => {
-        out += d;
-        const question = /(\[j\/N\]|Passwort:) $/.exec(out.slice(answered));
-        if (!question) return;
-        answered = out.length;
-        child.stdin.write(question[1] === 'Passwort:' ? `${password}\n` : 'j\n');
-      });
-      child.on('close', (code) => resolve({ code, out }));
+    inTerminal([...program, ...args], env, (text) => {
+      const question = /(\[j\/N\]|Passwort:) ?$/.exec(text)?.[1];
+      return question && (question === 'Passwort:' ? password : 'j');
     });
   return { home, env, wpa, person, service };
 }
 
-const { site: direct, dockerHost: host } = instance;
+const { site: direct } = instance;
 
-test('connects a site with a password on the command line', async (t) => {
+test('connects a site with a password on the command line', { skip: noTerminal }, async (t) => {
   const { wpa, person, home } = startProgram(t);
   const name = `Müllers Seite ${crypto.randomBytes(3).toString('hex')}`;
   const add = ['site', 'add', name, '--host', direct.host, '--port', String(direct.port), '--user', direct.user, '--password'];
@@ -88,9 +80,11 @@ test('connects a site with a password on the command line', async (t) => {
   assert.ok(!fs.readFileSync(path.join(home, 'config/sites.json'), 'utf8').includes(id));
 });
 
-test('an agent installs a plugin and uploads a picture', async (t) => {
+test('an agent installs a plugin and uploads a picture', { skip: noTerminal }, async (t) => {
   const { wpa, person, home, service } = startProgram(t);
-  const add = await person(['site', 'add', 'test-2', '--host', host.host, '--port', String(host.port), '--user', host.user, '--key', host.keyFile, '--container', host.container, '--test']);
+  const host = instance.dockerHost ?? direct;
+  const container = instance.dockerHost?.container;
+  const add = await person(['site', 'add', 'test-2', '--host', host.host, '--port', String(host.port), '--user', host.user, '--key', host.keyFile, ...(container ? ['--container', container] : []), '--test']);
   assert.equal(add.code, 0, add.out);
   const pw = await person(['site', 'add', 'test-3', '--host', direct.host, '--port', String(direct.port), '--user', direct.user, '--password'], direct.password);
   assert.equal(pw.code, 0, pw.out);

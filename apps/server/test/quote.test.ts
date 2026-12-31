@@ -12,9 +12,10 @@ export const NASTY = [
 ];
 
 for (const shell of ['sh', 'bash', 'zsh', 'fish']) {
-  const missing = spawnSync(shell, ['-c', 'true']).error;
-  test(`arguments arrive unchanged through ${shell}`, { skip: missing ? `${shell} is not installed` : false }, (t) => {
-    const cwd = tempDir(t);
+  // The shells of the servers, which are Unix systems. What Windows calls "bash" changes paths on its way to a program.
+  const missing = process.platform === 'win32' ? 'not in Windows' : spawnSync(shell, ['-c', 'true']).error ? `${shell} is not installed` : false;
+  test(`arguments arrive unchanged through ${shell}`, { skip: missing }, () => {
+    const cwd = tempDir();
     const script = path.join(cwd, 'args.cjs');
     fs.writeFileSync(script, 'process.stdout.write(JSON.stringify(process.argv.slice(2)))');
     const out = execFileSync(shell, ['-c', quote([process.execPath, script, ...NASTY])], { cwd, encoding: 'utf8' });

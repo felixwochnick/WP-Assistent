@@ -127,7 +127,7 @@ export class Assistant {
   }
 
   /** `folders`: all approved ones unless given. */
-  async media(query?: string, folders = this.config.read().mediaFolders): Promise<{ folders: string[]; files: MediaFile[]; more: boolean }> {
+  async media(query?: string, folders = this.config.read().mediaFolders): Promise<{ folders: string[]; files: MediaFile[]; more: boolean; problems?: string[] }> {
     return { folders, ...(await listMedia(folders, query)) };
   }
 

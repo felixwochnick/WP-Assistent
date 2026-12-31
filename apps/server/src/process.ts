@@ -1,5 +1,6 @@
 /** Runs a local program without a shell, with a time limit and a limit for its output. */
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
 export interface RunOptions {
@@ -11,12 +12,16 @@ export interface RunOptions {
   /** Output beyond this is thrown away (the program keeps running: a change must not be cut off in the middle). */
   maxBytes?: number;
   env?: NodeJS.ProcessEnv;
+  /** Windows: the arguments are one line already and are passed on as they are. */
+  verbatim?: boolean;
 }
 
 export interface RunResult {
   /** Exit code, null when the program was stopped. */
   code: number | null;
   stdout: Buffer;
+  /** Something came on stdout, also when the sink has got it. */
+  printed?: boolean;
   stderr: string;
   timedOut: boolean;
   truncated: boolean;
@@ -24,15 +29,22 @@ export interface RunResult {
 
 const MAX_STDERR = 64 * 1024;
 
+/**
+ * A program of Windows, always with its folder: Windows would look for a mere name in the current folder first, which can be a
+ * project of somebody else.
+ */
+export const windowsProgram = (...name: string[]): string => path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', ...name);
+
 export function run(file: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
   const maxBytes = opts.maxBytes ?? 8 * 1024 * 1024;
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env: opts.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(file, args, { env: opts.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: opts.verbatim ?? false });
     const out: Buffer[] = [];
     const errors: Buffer[] = [];
     let size = 0;
     let errorSize = 0;
     let truncated = false;
+    let printed = false;
     let timedOut = false;
     let failure: Error | undefined;
     let settled = false;
@@ -55,7 +67,7 @@ export function run(file: string, args: readonly string[], opts: RunOptions): Pr
       clearTimeout(timer);
       const done = () => {
         if (failure) return reject(failure);
-        resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out), stderr: Buffer.concat(errors).toString('utf8'), timedOut, truncated });
+        resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out), printed, stderr: Buffer.concat(errors).toString('utf8'), timedOut, truncated });
       };
       if (opts.sink && !failure) opts.sink.end(done);
       else done();
@@ -69,6 +81,7 @@ export function run(file: string, args: readonly string[], opts: RunOptions): Pr
     // A helper process that keeps the pipes open (ssh's shared connection) must not hold up the result.
     child.on('exit', (code) => setTimeout(() => finish(code), 3000).unref());
 
+    child.stdout.once('data', () => (printed = true));
     if (opts.sink) {
       opts.sink.on('error', fail);
       child.stdout.pipe(opts.sink, { end: false });

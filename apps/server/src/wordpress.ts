@@ -72,6 +72,8 @@ export class WordPress {
   /** Does the login shell pass special characters on unchanged? Without that nothing may run there. */
   async checkShell(login: Login): Promise<void> {
     const r = await this.ssh.exec(login, ['printf', '%s', QUOTE_SAMPLE], { timeoutMs: 40 * SECOND });
+    // The ssh server of macOS, for example, never answers after a wrong password.
+    if (r.timedOut) throw new UserError('Der Server hat nicht innerhalb von 40 Sekunden geantwortet. Prüfe die Zugangsdaten und versuche es noch einmal.');
     if (r.stdout.toString('utf8') !== QUOTE_SAMPLE) {
       throw new UserError('Die Shell dieses Servers gibt Sonderzeichen nicht unverändert weiter. Diese Seite lässt sich nicht sicher verbinden.');
     }

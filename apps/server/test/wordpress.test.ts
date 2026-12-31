@@ -21,3 +21,8 @@ test('when the login is refused, it is not tried once per command: hosting provi
     assert.equal(logins, 1);
   }
 });
+
+test('a server that never answers is not taken for one whose shell changes characters', async () => {
+  const ssh = { exec: async () => ({ code: null, stdout: Buffer.alloc(0), stderr: '', timedOut: true, truncated: false }) } as unknown as Ssh;
+  await assert.rejects(new WordPress(ssh).check(site), /nicht innerhalb von 40 Sekunden geantwortet/);
+});

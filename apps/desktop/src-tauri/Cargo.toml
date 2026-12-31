@@ -1,6 +1,6 @@
 [package]
 name = "wp-assistant-app"
-version = "0.2.0"
+version = "0.3.0"
 description = "Desktop app of WP-Assistent"
 license = "MIT"
 edition = "2021"
@@ -25,6 +25,9 @@ rand = "0.9"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gio = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
 
 [profile.release]
 codegen-units = 1

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { Assistant } from '../src/assistant.js';
 import { newSite, type SiteInput } from '../src/config.js';
 import { Connector } from '../src/connector.js';
@@ -13,8 +13,8 @@ import { tempDir } from './helpers.js';
 const input = (id: string, more: Partial<SiteInput> = {}): SiteInput => ({ id, name: id, kind: 'test', ssh: { host: 'example.org', auth: 'key' }, wp: { path: '/var/www/html', command: ['wp'] }, ...more });
 
 /** A connector whose server always finds this and never uses the network. */
-function setup(t: TestContext, found: Found['installations'] = []) {
-  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) }));
+function setup(found: Found['installations'] = []) {
+  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir() }));
   const assistant = new Assistant({ paths, askpass: ['false'] });
   assistant.wordpress.find = async () => ({ wp: ['wp'], docker: [], installations: found });
   assistant.wordpress.check = async () => ({}) as SiteCheck;
@@ -22,8 +22,8 @@ function setup(t: TestContext, found: Found['installations'] = []) {
   return { paths, assistant, connector: new Connector(assistant, keyring) };
 }
 
-test('a new site never gets the backups or the history of a removed one', (t) => {
-  const { paths, assistant, connector } = setup(t);
+test('a new site never gets the backups or the history of a removed one', () => {
+  const { paths, assistant, connector } = setup();
   assert.equal(connector.freeId('Müllers  Bäckerei!'), 'muellers-baeckerei');
   assert.equal(connector.freeId('日本'), 'seite');
   assistant.config.update((c) => c.sites.push(newSite(input('laden'))));
@@ -37,8 +37,8 @@ test('a new site never gets the backups or the history of a removed one', (t) =>
   assert.equal(connector.freeId('Laden'), 'laden-4', 'nor its history');
 });
 
-test('what was typed is checked before ssh sees it, and the message names it', async (t) => {
-  const { connector } = setup(t);
+test('what was typed is checked before ssh sees it, and the message names it', async () => {
+  const { connector } = setup();
   const scan = (ssh: object) => connector.scan({ id: 'x', ssh: { host: 'example.org', auth: 'key', ...ssh } });
   await assert.rejects(scan({ port: Number('abc') }), /Nicht gültig: der Port\./);
   await assert.rejects(scan({ port: 0 }), /der Port/);
@@ -46,8 +46,8 @@ test('what was typed is checked before ssh sees it, and the message names it', a
   await assert.rejects(scan({ host: '-oProxyCommand=id', user: '-x' }), /der Server .*, der Benutzer\./);
 });
 
-test('classified as live, a site is read-only again', (t) => {
-  const { assistant, connector } = setup(t);
+test('classified as live, a site is read-only again', () => {
+  const { assistant, connector } = setup();
   assistant.config.update((c) => c.sites.push(newSite(input('laden'))));
   assert.equal(assistant.config.site('laden').access, 'write');
   assert.deepEqual([connector.setKind('laden', 'live').access, connector.setKind('laden', 'live').kind], ['read', 'live']);
@@ -57,8 +57,8 @@ test('classified as live, a site is read-only again', (t) => {
   assert.throws(() => connector.setKind('nope', 'live'), /nope/);
 });
 
-test('in a container the program works as the owner of the files', async (t) => {
-  const { connector } = setup(t, [{ path: '/var/www/html', owner: 'www-data' }, { path: '/srv/b', owner: 'root' }]);
+test('in a container the program works as the owner of the files', async () => {
+  const { connector } = setup([{ path: '/var/www/html', owner: 'www-data' }, { path: '/srv/b', owner: 'root' }]);
   const docker = { command: '/usr/bin/docker', container: 'wp' };
   const connect = async (id: string, folder: string, more: Partial<SiteInput> = { docker }) => {
     await connector.look({ id, ssh: { host: 'example.org', auth: 'key' } }, docker);

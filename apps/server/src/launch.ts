@@ -7,9 +7,10 @@ export function self(): string[] {
 }
 
 /**
- * What other programs (agents, the start of the computer) are told to start. Inside the desktop app that is the app: it
- * passes "mcp-stdio" and "serve" on to this program, whose own place may change with every start (AppImage).
+ * What agents are told to start. On Linux that is the desktop app, when this program belongs to one: the app passes
+ * "mcp-stdio" and "serve" on to this program, whose own place changes with every start of an AppImage. On macOS and Windows
+ * this program stays where the app was installed.
  */
-export function launcher(env: NodeJS.ProcessEnv = process.env): string[] {
-  return env.WP_ASSISTANT_APP ? [env.WP_ASSISTANT_APP] : self();
+export function launcher(env: NodeJS.ProcessEnv = process.env, platform = process.platform): string[] {
+  return platform === 'linux' && env.WP_ASSISTANT_APP ? [env.WP_ASSISTANT_APP] : self();
 }

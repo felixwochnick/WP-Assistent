@@ -1,5 +1,6 @@
 /** The log of every command: one JSON object per line. Passwords and keys in arguments are masked. */
 import fs from 'node:fs';
+import { moveOver } from './paths.js';
 import { maskSecrets } from './policy.js';
 
 export interface JournalEntry {
@@ -33,7 +34,7 @@ export class Journal {
     line.site = line.site.slice(0, 100); // an agent may ask for a site that does not exist
     if (line.error) line.error = line.error.slice(0, 500);
     try {
-      if (fs.statSync(this.file).size > MAX_BYTES) fs.renameSync(this.file, `${this.file}.1`);
+      if (fs.statSync(this.file).size > MAX_BYTES) moveOver(this.file, `${this.file}.1`);
     } catch {
       /* the first entry */
     }

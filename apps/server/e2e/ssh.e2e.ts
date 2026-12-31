@@ -1,15 +1,39 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { SshError } from '../src/ssh.js';
-import { dockerSite, inContainer, instance, keyring, keySite, passwordSite, setup } from './setup.js';
+import { WINDOWS } from '../test/helpers.js';
+import { dockerSite, instance, keyring, keySite, nextToWordPress, noDocker, passwordSite, setup } from './setup.js';
 
 const problem = (p: string) => (err: unknown) => err instanceof SshError && err.problem === p;
 const T = { timeoutMs: 30_000 };
+const { owner } = instance.site;
+const notShared = WINDOWS && 'the ssh of Windows cannot share a connection';
+
+/** Looks at the command lines of all programs on this computer until it is stopped. */
+function watchCommandLines(): { seen: (text: string) => boolean; stop: () => void } {
+  let all = '';
+  if (process.platform === 'linux') {
+    const timer = setInterval(() => {
+      for (const pid of fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
+        try {
+          all += `${fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8')}\n`;
+        } catch { /* ended */ }
+      }
+    }, 15);
+    return { seen: (text) => all.includes(text), stop: () => clearInterval(timer) };
+  }
+  const [file, args] = WINDOWS
+    ? ['powershell.exe', ['-NoProfile', '-Command', '[Console]::OutputEncoding = [Text.Encoding]::UTF8; while ($true) { (Get-CimInstance Win32_Process).CommandLine }']] as const
+    : ['sh', ['-c', 'while :; do ps -axww -o args=; done']] as const;
+  const watcher = spawn(file, args, { stdio: ['ignore', 'pipe', 'inherit'] });
+  watcher.stdout.on('data', (d) => (all += d));
+  return { seen: (text) => all.includes(text), stop: () => void watcher.kill() };
+}
 
 test('the keyring keeps a password with special characters', async () => {
   const id = `k-${crypto.randomBytes(3).toString('hex')}`;
@@ -31,7 +55,7 @@ test('an unknown server is refused until its fingerprint is confirmed', async (t
   assert.match(key.fingerprint, /^SHA256:/);
   await assert.rejects(assistant.ssh.exec(site, ['true'], T), problem('host-unknown'), 'looking alone does not confirm');
   await assistant.ssh.trust(key);
-  assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), 'www-data');
+  assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), owner);
   await assistant.ssh.close(site);
   // the same server with another key: like an attacker, or a server that was set up again
   const other = path.join(paths.data, 'other');
@@ -47,25 +71,19 @@ test('login with a password from the keyring, which never shows up elsewhere', a
   const { assistant, add, home } = setup(t);
   const site = await add(passwordSite('pw'));
   await assert.rejects(assistant.ssh.exec(site, ['true'], T), /kein Passwort/);
-  await keyring.set(site.id, instance.site.password);
 
-  // Look at all command lines on this computer while logins happen.
-  const seen: string[] = [];
-  const watch = setInterval(() => {
-    for (const pid of fs.readdirSync('/proc').filter((p) => /^\d+$/.test(p))) {
-      try {
-        seen.push(fs.readFileSync(`/proc/${pid}/cmdline`, 'latin1'));
-      } catch { /* ended */ }
-    }
-  }, 15);
-  for (let i = 0; i < 3; i++) {
-    assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), 'www-data');
+  // Look at all command lines on this computer while the password is stored and used. Windows gives the helper nothing but ssh's question.
+  const watch = watchCommandLines();
+  t.after(watch.stop);
+  const helper = WINDOWS ? "'s password: " : 'askpass';
+  for (let i = 0; i < 3 || (i < 30 && !watch.seen(helper)); i++) {
+    await keyring.set(site.id, instance.site.password);
+    assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), owner);
     await assistant.ssh.close(site);
   }
-  clearInterval(watch);
-  assert.ok(seen.some((c) => c.includes('askpass')), 'the helper was seen running');
-  const secret = Buffer.from(instance.site.password).toString('latin1');
-  assert.ok(!seen.some((c) => c.includes(secret)), 'not in a command line');
+  watch.stop();
+  assert.ok(watch.seen(helper), 'the helper was seen running');
+  assert.ok(!watch.seen(instance.site.password.split(' ')[0]!), 'not in a command line');
 
   assert.equal((await assistant.read(site.id, ['option', 'get', 'blogname'])).exitCode, 0);
   const files = fs.readdirSync(home, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => path.join(e.parentPath, e.name));
@@ -88,7 +106,7 @@ test('a server that words the password question itself gets the password, too', 
   site.ssh.port = instance.site.kbdPort;
   await add(site);
   await keyring.set(site.id, instance.site.password);
-  assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), 'www-data');
+  assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), owner);
 });
 
 test('one wrong password is one failed login at the server, a missing one is none', async (t) => {
@@ -99,7 +117,7 @@ test('one wrong password is one failed login at the server, a missing one is non
     const site = passwordSite(user);
     Object.assign(site.ssh, { port, user });
     await add(site);
-    const failed = () => Number(inContainer('sh', '-c', `cat /var/log/sshd-*.log | grep -c "^Failed .* ${user} " || true`));
+    const failed = () => Number(nextToWordPress('sh', '-c', `cat /var/log/sshd-*.log | grep -c "^Failed .* ${user} " || true`));
     await assert.rejects(assistant.ssh.exec(site, ['true'], T), /kein Passwort/);
     assert.equal(failed(), 0, `port ${port}`);
     await keyring.set(site.id, 'falsch');
@@ -116,7 +134,7 @@ test('unreachable servers are explained', async (t) => {
   await assert.rejects(assistant.ssh.exec(site, ['true'], T), problem('unreachable'));
 });
 
-test('commands of one site share a connection', async (t) => {
+test('commands of one site share a connection', { skip: notShared }, async (t) => {
   const { assistant, add } = setup(t);
   const site = await add(keySite('shared'));
   const port = async () => (await assistant.ssh.exec(site, ['sh', '-c', 'echo $SSH_CLIENT'], T)).stdout.toString();
@@ -132,14 +150,16 @@ test('a connection that ends without a word is no result of the command', async 
   await assert.rejects(drop(), problem('lost'), 'a command that shares it');
   // PHP ends with the same code: when it fails, but also without a word
   const php = await assistant.ssh.exec(site, ['php', '-r', 'missing();'], T);
-  assert.deepEqual([php.code, /undefined function/.test(php.stderr)], [255, true]);
-  assert.equal((await assistant.ssh.exec(site, ['php', '-r', 'exit(255);'], T)).code, 255);
+  assert.deepEqual([php.code, /undefined function/.test(php.stderr + php.stdout)], [255, true]);
+  const silent = assistant.ssh.exec(site, ['php', '-r', 'exit(255);'], T);
+  if (WINDOWS) await assert.rejects(silent, problem('lost'), 'without a shared connection nobody can tell');
+  else assert.equal((await silent).code, 255);
   const sink = new PassThrough();
   assert.equal((await assistant.ssh.exec(site, ['sh', '-c', 'echo Parse error; exit 255'], { ...T, sink })).code, 255);
   assert.equal(String(sink.read()), 'Parse error\n');
 });
 
-test('closing the connection of one site does not break off what runs on another one', async (t) => {
+test('closing the connection of one site does not break off what runs on another one', { skip: notShared }, async (t) => {
   const { assistant, add } = setup(t);
   // the same server and user, so both use one connection
   const [busy, other] = [await add(keySite('busy')), await add(keySite('other'))];
@@ -152,9 +172,10 @@ test('closing the connection of one site does not break off what runs on another
   assert.notEqual(await client(), before, 'the next command logs in again');
 });
 
-test('the shell of the server passes special characters on (bash and fish)', async (t) => {
+test('the login shell of the server passes special characters on', async (t) => {
   const { assistant, add } = setup(t);
-  await assistant.wordpress.checkShell(await add(keySite('bash')));
+  await assistant.wordpress.checkShell(await add(keySite('shell')));
+  if (noDocker) return;
   const site = await add(dockerSite('fish'));
   assert.match((await assistant.ssh.exec(site, ['sh', '-c', 'echo $SHELL'], T)).stdout.toString(), /fish/);
   await assistant.wordpress.checkShell(site);

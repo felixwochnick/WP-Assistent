@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkArgs, maskSecrets } from '../src/policy.js';
+import { checkArgs, maskSecrets, tooLong } from '../src/policy.js';
 
 const refused = (args: string[], mode: 'read' | 'write', why: RegExp) => assert.throws(() => checkArgs(args, mode), why, `${mode}: ${args.join(' ')}`);
 
@@ -59,6 +59,8 @@ test('writing allows everything else, but needs a command', () => {
   refused([], 'write', /command/);
   refused(['--quiet'], 'write', /command/);
   refused(['post', 'create', `--post_content=${'x'.repeat(120_000)}`], 'write', /stdin/);
+  assert.deepEqual([tooLong('ü'.repeat(60_000), 'linux'), tooLong('ü'.repeat(60_001), 'linux')], [false, true]);
+  assert.deepEqual([tooLong('ü'.repeat(30_000), 'win32'), tooLong('"'.repeat(15_001), 'win32')], [false, true]);
   refused(['post', 'create', `--post_content=${'ä'.repeat(70_000)}`], 'write', /stdin/);
   refused(['post', 'create', ...Array.from({ length: 30 }, () => 'x'.repeat(5000))], 'write', /stdin/);
 });

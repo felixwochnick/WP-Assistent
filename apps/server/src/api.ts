@@ -38,7 +38,7 @@ const site = z.object({ site: z.string() });
 const pending = z.object({ id: z.string() });
 const docker = z.object({ command: z.string(), container: z.string() });
 
-const atHome = (file: string) => file.replace(/^~(?=\/|$)/, os.homedir());
+const atHome = (file: string) => file.replace(/^~(?=[\\/]|$)/, os.homedir());
 
 export function createApi({ paths, assistant, keyring, clients, autostart, service }: ApiContext) {
   const connector = new Connector(assistant, keyring);
@@ -52,10 +52,10 @@ export function createApi({ paths, assistant, keyring, clients, autostart, servi
   const { config } = assistant;
 
   const actions = {
-    state: action(none, () => {
+    state: action(none, async () => {
       const { sites, mediaFolders, keepBackups } = config.read();
       return {
-        version: VERSION, sites, mediaFolders, keepBackups, autostart: autostart.enabled(), service: service(),
+        version: VERSION, sites, mediaFolders, keepBackups, autostart: await autostart.enabled(), service: service(),
         folders: { config: paths.config, backups: path.join(paths.data, 'backups') },
       };
     }),
@@ -117,8 +117,10 @@ export function createApi({ paths, assistant, keyring, clients, autostart, servi
     folders: action(none, () =>
       Promise.all(
         config.read().mediaFolders.map(async (folder) => {
-          const { files, more } = await assistant.media(undefined, [folder]);
-          return { folder, exists: fs.existsSync(folder), files: files.length, more, newest: files.slice(0, 3).map((f) => path.relative(folder, f.file)) };
+          // macOS may refuse one folder, the others are shown all the same.
+          const refused = (err: unknown) => ({ files: [], more: false, problem: germanOf(err) });
+          const { files, more, problem } = await assistant.media(undefined, [folder]).then((found) => ({ ...found, problem: null }), refused);
+          return { folder, exists: fs.existsSync(folder), problem, files: files.length, more, newest: files.slice(0, 3).map((f) => path.relative(folder, f.file)) };
         }),
       ),
     ),

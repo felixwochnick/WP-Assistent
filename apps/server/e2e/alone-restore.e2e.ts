@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import zlib from 'node:zlib';
+import { permissions } from '../test/helpers.js';
 import { keySite, setup } from './setup.js';
 
 test('changes on a live site: backup first, one after the other, and back again', async (t) => {
@@ -22,7 +23,7 @@ test('changes on a live site: backup first, one after the other, and back again'
   const files = results.map((r) => path.join(paths.data, 'backups', site.id, `${r.backup}.sql.gz`));
   const inBackup = files.map((f) => new RegExp(`'${option}','(\\w+)'`).exec(zlib.gunzipSync(fs.readFileSync(f)).toString('utf8'))?.[1]);
   assert.deepEqual(inBackup, [undefined, 'eins', 'zwei']);
-  assert.equal(fs.statSync(files[0]!).mode & 0o777, 0o600);
+  assert.equal(permissions(files[0]!), 0o600);
 
   // back to the oldest one; its own rotation must not delete it
   const before = await assistant.restore(site.id, results[1]!.backup!);
