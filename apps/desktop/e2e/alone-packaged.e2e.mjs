@@ -38,7 +38,7 @@ const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
 const entryFile = { linux: path.join(HOME, '.config/autostart/wp-assistant.desktop'), darwin: path.join(HOME, 'Library/LaunchAgents/io.github.felixwochnick.wp-assistant.plist') }[platform];
 /** The entry for the start at login as the system sees it, empty when there is none. */
 function autostart() {
-  if (WINDOWS) return spawnSync('reg', ['query', RUN, '/v', 'WP-Assistent'], { encoding: 'utf8' }).stdout;
+  if (WINDOWS) return spawnSync('reg', ['query', RUN, '/v', 'WP-Assistent'], { encoding: 'utf8' }).stdout.trim();
   return fs.existsSync(entryFile) ? fs.readFileSync(entryFile, 'utf8') : '';
 }
 

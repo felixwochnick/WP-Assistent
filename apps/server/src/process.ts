@@ -20,6 +20,8 @@ export interface RunResult {
   /** Exit code, null when the program was stopped. */
   code: number | null;
   stdout: Buffer;
+  /** Something came on stdout, also when the sink has got it. */
+  printed?: boolean;
   stderr: string;
   timedOut: boolean;
   truncated: boolean;
@@ -42,6 +44,7 @@ export function run(file: string, args: readonly string[], opts: RunOptions): Pr
     let size = 0;
     let errorSize = 0;
     let truncated = false;
+    let printed = false;
     let timedOut = false;
     let failure: Error | undefined;
     let settled = false;
@@ -64,7 +67,7 @@ export function run(file: string, args: readonly string[], opts: RunOptions): Pr
       clearTimeout(timer);
       const done = () => {
         if (failure) return reject(failure);
-        resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out), stderr: Buffer.concat(errors).toString('utf8'), timedOut, truncated });
+        resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out), printed, stderr: Buffer.concat(errors).toString('utf8'), timedOut, truncated });
       };
       if (opts.sink && !failure) opts.sink.end(done);
       else done();
@@ -78,6 +81,7 @@ export function run(file: string, args: readonly string[], opts: RunOptions): Pr
     // A helper process that keeps the pipes open (ssh's shared connection) must not hold up the result.
     child.on('exit', (code) => setTimeout(() => finish(code), 3000).unref());
 
+    child.stdout.once('data', () => (printed = true));
     if (opts.sink) {
       opts.sink.on('error', fail);
       child.stdout.pipe(opts.sink, { end: false });

@@ -20,6 +20,7 @@ export async function startApp(binary, env = process.env) {
     page = browser?.contexts()[0]?.pages()[0];
     if (!page) await browser?.close();
   }
+  await page.waitForURL((url) => url.protocol !== 'about:'); // the window starts empty
   // As with WebDriver: an element comes back as something that can be used, everything else as its value. The text of the
   // function, because `args` are its arguments one by one.
   const js = async (fn, ...args) => {

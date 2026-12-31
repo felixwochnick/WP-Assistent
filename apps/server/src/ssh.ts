@@ -207,9 +207,9 @@ export class Ssh {
     }
     let problem: SshProblem | null = null;
     if (FAILED.includes(r.code)) {
-      // PHP uses this code as well: ssh's messages count. When the server has dropped the
-      // connection there may be none, but then the shared connection is gone, too.
-      const silent = !r.stderr.trim() && !r.stdout.length;
+      // PHP uses 255 as well: ssh's messages count. When the server has dropped the connection there may be none, but then the
+      // shared connection is gone, too. In Windows there is none that could be asked: there a command that printed something has run.
+      const silent = !r.stderr.trim() && !(WINDOWS ? r.printed : r.stdout.length);
       problem = problemIn(r.stderr) ?? (silent && !(await this.connected(login)) ? 'lost' : null);
     } else if (r.code === STOPPED && login.ssh.auth === 'password' && !r.timedOut && /^wp-assistant: /m.test(r.stderr)) {
       problem = 'login'; // the helper had no answer (any more) and stopped ssh
