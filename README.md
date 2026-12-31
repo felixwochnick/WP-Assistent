@@ -1,9 +1,9 @@
 # WP-Assistent
 
-KI-Agenten pflegen deine WordPress-Seiten, du behältst die Kontrolle. WP-Assistent gibt Claude, ChatGPT, Codex, Cursor
-und anderen Agenten über SSH und WP-CLI Zugriff auf deine eigenen Seiten und die deiner Kunden: Plugins, Themes,
-Einstellungen, Benutzer, Inhalte und Medien. Du legst je Seite fest, was erlaubt ist. Die App läuft auf deinem Rechner, auf
-der Seite braucht es kein zusätzliches Plugin.
+Mit WP-Assistent pflegst du WordPress-Seiten über Claude, ChatGPT, Codex, Cursor oder einen anderen KI-Agenten. Er kommt
+per SSH und WP-CLI auf deine eigenen Seiten und die deiner Kunden und kümmert sich um Plugins, Themes, Einstellungen,
+Benutzer, Inhalte und Medien. Live-Seiten kann er zuerst nur lesen. Die App läuft auf deinem Rechner, ein Plugin auf der
+Seite ist nicht nötig.
 
 > **Vorabversion.** Alle Versionen `0.x.y` sind Pre-Releases. Bisher gibt es sie für Linux. Getestet ist sie mit WordPress
 > in Docker, noch nicht bei einem Hoster. Nimm sie zuerst für eine Testseite.
@@ -68,7 +68,7 @@ Gibst du `--live` nicht an, fragt das Programm, ob auf der Seite nichts verloren
 ## Was geschützt ist
 
 - **Live-Seiten** stehen auf „Nur lesen“, bis du Änderungen erlaubst.
-- **Erlauben ist Sache eines Menschen.** Auf der Befehlszeile geht es nur mit deiner Bestätigung in einem Terminal, nicht aus
+- **Änderungen erlaubst du von Hand.** Auf der Befehlszeile geht es nur mit deiner Bestätigung in einem Terminal, nicht aus
   der Shell eines Agenten. Das gilt für Änderungen an Live-Seiten, für Testseiten und Ordner, ebenso für das Zurückspielen und
   Löschen von Sicherungen. Ein Werkzeug dafür bekommen Agenten nicht.
 - **Vor jeder Änderung** an einer Live-Seite wird die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert
@@ -86,7 +86,7 @@ Gibst du `--live` nicht an, fragt das Programm, ob auf der Seite nichts verloren
 - Viele Agenten können auf deinem Rechner selbst Befehle ausführen. Die Bestätigung im Terminal hält sie auf, aber nicht,
   wenn sie es darauf anlegen, zum Beispiel über die Konfigurationsdatei. Erlaube ihnen Befehle mit `wp-assistant` nicht
   dauerhaft.
-- Das Protokoll nennt einen Agenten so, wie er sich selbst vorstellt. Das ist eine Auskunft, kein Beweis.
+- Das Protokoll nennt einen Agenten so, wie er sich selbst vorstellt. Prüfen kann WP-Assistent das nicht.
 - Was ein Agent auf der Seite liest, geht an seinen Anbieter. Kläre das, bevor du Seiten mit personenbezogenen Daten
   verbindest.
 - Die Sicherung umfasst nur die Datenbank. Gelöschte Dateien bringt sie nicht zurück.

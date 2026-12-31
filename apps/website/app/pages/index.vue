@@ -1,5 +1,7 @@
 <script setup lang="ts">
-const LEAD = 'WP-Assistent gibt deinem Agenten über SSH und WP-CLI Zugriff auf deine eigenen Seiten und die deiner Kunden. Du legst je Seite fest, was erlaubt ist. Vor jeder Änderung an einer Live-Seite wird die Datenbank gesichert.'
+import { version } from '../../package.json'
+
+const LEAD = 'Über WP-Assistent kommt dein Agent per SSH und WP-CLI auf deine Seiten und die deiner Kunden. Live-Seiten kann er zuerst nur lesen. Erlaubst du Änderungen, sichert die App vor jeder die Datenbank.'
 const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot', 'Gemini CLI']
 
 const MEDIA = [
@@ -11,17 +13,17 @@ const MEDIA = [
 
 const AGENT_NOTES = [
   { title: 'Nur der eigene Eintrag', text: 'In den Dateien anderer Programme ändert die App nichts außer ihrem Eintrag. Die vorige Fassung bleibt daneben liegen, mit der Endung `.wp-assistant.bak`.' },
-  { title: 'Der Name im Protokoll', text: 'Das Protokoll nennt jeden Agenten so, wie er sich selbst vorstellt. Das ist eine Auskunft, kein Beweis.' },
+  { title: 'Der Name im Protokoll', text: 'Das Protokoll nennt jeden Agenten so, wie er sich selbst vorstellt. Prüfen kann WP-Assistent das nicht.' },
   { title: 'Einschränkung bei ChatGPT', text: 'In der ChatGPT-App funktionieren lokale Werkzeuge laut Nutzerberichten nur unter „Work“ und in Codex, nicht im normalen Chat.' }
 ]
 
 const SAFETY = [
-  { title: 'Erlauben ist Sache eines Menschen', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso für Testseiten, freigegebene Ordner und das Zurückspielen oder Löschen von Sicherungen. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug dafür bekommen Agenten nicht.' },
-  { title: 'Ohne Sicherung keine Änderung', text: 'Vor jeder Änderung einer Live-Seite wird ihre Datenbank auf deinem Rechner gesichert. Klappt das nicht, passiert auf der Seite nichts. Die letzten zehn Sicherungen je Seite bleiben, die Zahl kannst du ändern. Spielst du eine zurück, wird der aktuelle Stand vorher auch gesichert.' },
+  { title: 'Änderungen erlaubst du von Hand', text: 'Änderungen an einer Live-Seite erlaubst du in der App. Auf der Befehlszeile verlangt WP-Assistent dafür eine Bestätigung in einem echten Terminal, ebenso für Testseiten, freigegebene Ordner und das Zurückspielen oder Löschen von Sicherungen. Erkennt er die Shell eines Agenten, lehnt er ab. Ein Werkzeug dafür bekommen Agenten nicht.' },
+  { title: 'Sicherung vor jeder Änderung', text: 'Vor jeder Änderung einer Live-Seite wird ihre Datenbank auf deinem Rechner gesichert. Klappt das nicht, passiert auf der Seite nichts. Die letzten zehn Sicherungen je Seite bleiben, die Zahl kannst du ändern. Spielst du eine zurück, wird der aktuelle Stand vorher auch gesichert.' },
   { title: 'Protokoll', text: 'Jeder Befehl mit Zeit, Seite, Agent, Ergebnis und zugehöriger Sicherung. Abgelehnte Befehle stehen ebenfalls darin.' },
   { title: 'Passwort im Schlüsselbund', text: 'Ein SSH-Passwort liegt nur im Schlüsselbund deines Systems. Agenten, Protokoll und Konfiguration sehen es nie. Die Anmeldung mit SSH-Schlüssel geht genauso.' },
   { title: 'Bestätigter Server', text: 'Beim Verbinden zeigt die App den Fingerabdruck des Servers, und du bestätigst ihn. Ändert er sich später, bricht die Verbindung ab.' },
-  { title: 'Nichts auf der Seite, nichts im Netz', text: 'WP-Assistent braucht kein Plugin auf der Seite und ist nur auf deinem Rechner erreichbar. Zum Server geht es mit dem SSH-Programm deines Systems.' }
+  { title: 'Läuft auf deinem Rechner', text: 'WP-Assistent braucht kein Plugin auf der Seite und ist nur auf deinem Rechner erreichbar. Zum Server geht es mit dem SSH-Programm deines Systems.' }
 ]
 
 const LIMITS = [
@@ -60,7 +62,7 @@ const STATUS = [
       <UContainer>
         <div class="grid items-end gap-y-6 pb-10 pt-12 lg:grid-cols-[13fr_7fr] lg:pt-16">
           <h1 id="top-title" class="text-wrap! lg:pr-10">
-            KI-Agenten pflegen deine <span class="whitespace-nowrap">WordPress-Seiten.</span><br>Du behältst die Kontrolle.
+            <span class="whitespace-nowrap">WordPress-Seiten</span> mit Claude, Codex oder Cursor pflegen
           </h1>
           <div class="max-w-[60ch]">
             <p class="text-lg leading-7">
@@ -86,7 +88,7 @@ const STATUS = [
             und weiteren mit MCP
           </p>
           <p class="max-sm:mt-2 max-sm:w-full xl:ml-auto">
-            <a href="#stand" class="link font-medium!">Vorabversion 0.x.y für Linux</a>
+            <a href="#stand" class="link font-medium!">Vorabversion {{ version }} für Linux</a>
           </p>
         </div>
       </UContainer>
@@ -103,8 +105,8 @@ const STATUS = [
 
     <PageSection
       id="funktionen"
-      title="Übersicht für dich, Werkzeuge für den Agenten"
-      text="Die Tabelle zeigt für jede Seite Umgebung, Zugriff, WordPress-Version, Updates, letzte Sicherung und welcher Agent zuletzt dort war. Seiten in Docker und gehostete Seiten behandelt WP-Assistent gleich."
+      title="Was du Agenten auftragen kannst"
+      text="Du schreibst wie gewohnt mit deinem Agenten. Er führt den Auftrag mit WP-CLI auf dem Server aus, bei gehosteten Seiten genauso wie in Docker."
     >
 
       <div class="mt-10 lg:mt-14">
@@ -148,9 +150,9 @@ const STATUS = [
 
     <PageSection
       id="agenten"
-      title="Ein Klick je Agent, dieselben Rechte für alle"
+      title="Agenten verbinden"
       ground="muted"
-      text="Die App trägt WP-Assistent als lokalen MCP-Server in deine Agenten ein. Sie starten ihn danach selbst, auch wenn das Fenster zu ist. Was erlaubt ist, hängt an der Seite und nicht am Agenten."
+      text="Die App trägt WP-Assistent als lokalen MCP-Server in deine Agenten ein. Sie starten ihn danach selbst, auch wenn das Fenster zu ist. Rechte legst du je Seite fest, sie gelten für alle Agenten."
     >
 
       <AgentTable class="mt-10 lg:mt-14" />
@@ -186,16 +188,16 @@ const STATUS = [
         </h2>
         <FactRows class="mt-5" :rows="SAFETY" />
         <p class="mt-6">
-          Wo dieser Schutz aufhört, steht unter <a href="#grenzen" class="link">Was du vorher wissen solltest</a>.
+          Wo dieser Schutz aufhört, steht unter <a href="#grenzen" class="link">Grenzen und Risiken</a>.
         </p>
       </UContainer>
     </section>
 
     <PageSection
       id="grenzen"
-      title="Was du vorher wissen solltest"
+      title="Grenzen und Risiken"
       ground="muted"
-      text="Diese Punkte löst WP-Assistent nicht für dich. Geh sie durch, bevor du Seiten von Kunden verbindest."
+      text="Geh diese Punkte durch, bevor du Seiten von Kunden verbindest."
     >
       <ul class="mt-10 grid gap-y-9 lg:mt-14 lg:grid-cols-[7fr_6fr_7fr] lg:gap-y-12">
         <li v-for="limit in LIMITS" :key="limit.title" class="max-w-[60ch] lg:pr-15 lg:nth-[3n]:pr-0">
@@ -272,7 +274,7 @@ const STATUS = [
       id="stand"
       title="Stand des Projekts"
       class="border-t border-default"
-      text="WP-Assistent steht am Anfang. Versionen mit der Nummer 0.x.y sind Vorabversionen."
+      :text="`Aktuell ist Version ${version}. Alles vor 1.0 ist eine Vorabversion.`"
     >
       <dl class="mt-10 border-t border-accented">
         <div v-for="item in STATUS" :key="item.part" class="grid gap-y-0.5 border-b border-default py-3.5 lg:grid-cols-[7fr_6fr_7fr]">

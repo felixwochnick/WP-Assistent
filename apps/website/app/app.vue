@@ -3,8 +3,8 @@ import { de } from '@nuxt/ui/locale'
 import sans from '@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2?url'
 
 const base = useRuntimeConfig().app.baseURL
-const title = 'WP-Assistent: KI-Agenten pflegen deine WordPress-Seiten'
-const description = 'WP-Assistent gibt Claude, ChatGPT, Cursor und anderen Agenten über SSH und WP-CLI Zugriff auf deine WordPress-Seiten. Was erlaubt ist, legst du je Seite fest. Vorabversion für Linux, quelloffen.'
+const title = 'WP-Assistent: WordPress mit Claude, Codex oder Cursor pflegen'
+const description = 'Dein KI-Agent kommt per SSH und WP-CLI auf deine WordPress-Seiten. Live-Seiten kann er zuerst nur lesen, vor jeder Änderung wird die Datenbank gesichert. Vorabversion für Linux, quelloffen.'
 
 useHead({
   link: [
