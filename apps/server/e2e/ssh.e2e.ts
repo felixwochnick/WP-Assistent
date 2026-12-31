@@ -150,7 +150,7 @@ test('a connection that ends without a word is no result of the command', async 
   await assert.rejects(drop(), problem('lost'), 'a command that shares it');
   // PHP ends with the same code: when it fails, but also without a word
   const php = await assistant.ssh.exec(site, ['php', '-r', 'missing();'], T);
-  assert.deepEqual([php.code, /undefined function/.test(php.stderr)], [255, true]);
+  assert.deepEqual([php.code, /undefined function/.test(php.stderr + php.stdout)], [255, true]);
   const silent = assistant.ssh.exec(site, ['php', '-r', 'exit(255);'], T);
   if (WINDOWS) await assert.rejects(silent, problem('lost'), 'without a shared connection nobody can tell');
   else assert.equal((await silent).code, 255);

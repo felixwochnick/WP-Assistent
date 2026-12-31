@@ -1,12 +1,16 @@
 /** Windows: the real window of the app. Its WebView2 is an Edge, which can be driven like a browser. */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { usable } from './window.mjs';
 
 const PORT = 4489;
+/** For the whole computer: a program with the rights of an administrator, as in CI, ignores WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS and the settings of the user. */
+const ARGUMENTS = 'HKLM\\Software\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments';
 
 export async function startApp(binary, env = process.env) {
-  const app = spawn(binary, { env: { ...env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` }, stdio: 'ignore' });
+  execFileSync('reg', ['add', ARGUMENTS, '/v', path.basename(binary), '/d', `--remote-debugging-port=${PORT}`, '/f'], { stdio: 'ignore' });
+  const app = spawn(binary, { env, stdio: 'ignore' });
   let page;
   for (const end = Date.now() + 60_000; !page; await new Promise((r) => setTimeout(r, 200))) {
     if (app.exitCode !== null) throw new Error(`the app has ended with code ${app.exitCode}`);

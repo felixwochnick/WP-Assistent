@@ -129,14 +129,16 @@ async function mac() {
   const home = '/Users/web';
   sudo('sysadminctl', '-addUser', 'web', '-password', password, '-home', home, '-shell', '/bin/zsh');
   sudo('createhomedir', '-c', '-u', 'web');
+  sudo('dseditgroup', '-o', 'edit', '-a', 'web', '-t', 'user', 'com.apple.access_ssh'); // nobody else gets in
   const keyFile = path.join(state, 'id_ed25519');
   for (const name of [keyFile, path.join(state, 'host')]) execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', name]);
   sudo('install', '-d', '-m', '700', '-o', 'web', '-g', 'staff', `${home}/.ssh`);
   sudo('install', '-m', '600', '-o', 'web', '-g', 'staff', `${keyFile}.pub`, `${home}/.ssh/authorized_keys`);
-  for (const [port, plain] of [[PORTS.ssh, 'yes'], [PORTS.kbd, 'no']]) {
+  // One way to ask for the password each: after a refused password, the sshd of macOS never answers the second way.
+  for (const [port, plain, kbd] of [[PORTS.ssh, 'yes', 'no'], [PORTS.kbd, 'no', 'yes']]) {
     const config = path.join(state, `sshd-${port}`);
     // As in site/start.sh. On most servers wp and php are found without a login shell, here only with this PATH.
-    fs.writeFileSync(config, [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${path.join(state, 'host')}`, 'PidFile none', 'UsePAM yes', 'KbdInteractiveAuthentication yes', `PasswordAuthentication ${plain}`,
+    fs.writeFileSync(config, [`Port ${port}`, 'ListenAddress 127.0.0.1', `HostKey ${path.join(state, 'host')}`, 'PidFile none', 'UsePAM yes', `KbdInteractiveAuthentication ${kbd}`, `PasswordAuthentication ${plain}`,
       'PerSourcePenalties no', 'AllowUsers web', 'MaxStartups 100', `SetEnv PATH=${PATH}`, ''].join('\n'));
     sudo('/usr/sbin/sshd', '-f', config, '-E', `/var/log/sshd-${port}.log`);
   }

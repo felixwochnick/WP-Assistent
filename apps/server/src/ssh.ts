@@ -79,6 +79,12 @@ const inOption = (file: string) => `"${WINDOWS ? file.replaceAll('\\', '/') : fi
 /** The exit code of an ssh that the helper has stopped (main.ts): in Unix there is none. */
 const STOPPED = WINDOWS ? 1 : null;
 
+/** ssh's own exit code for problems. When the server ends the connection it is -1, of which only Unix makes 255. */
+const FAILED: readonly (number | null)[] = WINDOWS ? [255, 0xffffffff] : [255];
+
+/** Not in Windows: with a time limit its ssh takes a refused connection for an open one and says nothing. Windows gives up by itself after about 20 seconds. */
+const CONNECT_TIMEOUT = WINDOWS ? [] : ['-o', 'ConnectTimeout=15'];
+
 export class Ssh {
   constructor(private readonly opts: SshOptions) {}
 
@@ -106,7 +112,7 @@ export class Ssh {
       ...o('StrictHostKeyChecking', 'yes'),
       ...o('UserKnownHostsFile', `${inOption(this.knownHosts)} ~/.ssh/known_hosts`),
       ...o('UpdateHostKeys', 'no'),
-      ...o('ConnectTimeout', 15),
+      ...CONNECT_TIMEOUT,
       ...o('ServerAliveInterval', 15),
       ...o('ServerAliveCountMax', 4),
       ...o('Compression', 'yes'),
@@ -200,8 +206,8 @@ export class Ssh {
       fs.rmSync(ticket, { force: true });
     }
     let problem: SshProblem | null = null;
-    if (r.code === 255) {
-      // ssh's own code for problems, but PHP uses it as well: ssh's messages count. When the server has dropped the
+    if (FAILED.includes(r.code)) {
+      // PHP uses this code as well: ssh's messages count. When the server has dropped the
       // connection there may be none, but then the shared connection is gone, too.
       const silent = !r.stderr.trim() && !r.stdout.length;
       problem = problemIn(r.stderr) ?? (silent && !(await this.connected(login)) ? 'lost' : null);
@@ -223,7 +229,7 @@ export class Ssh {
         [
           '-T', ...o('StrictHostKeyChecking', 'accept-new'), ...o('UserKnownHostsFile', inOption(file)), ...o('GlobalKnownHostsFile', '/dev/null'),
           ...o('HashKnownHosts', 'no'), ...o('UpdateHostKeys', 'no'), ...o('PreferredAuthentications', 'none'), ...o('BatchMode', 'yes'),
-          ...o('ControlMaster', 'no'), ...o('ControlPath', 'none'), ...o('ConnectTimeout', '15'), ...o('ClearAllForwardings', 'yes'),
+          ...o('ControlMaster', 'no'), ...o('ControlPath', 'none'), ...CONNECT_TIMEOUT, ...o('ClearAllForwardings', 'yes'),
           ...o('ForwardAgent', 'no'), ...o('PermitLocalCommand', 'no'), ...o('RemoteCommand', 'none'),
           ...this.destinationOptions(login), '--', login.ssh.host, 'true',
         ],
