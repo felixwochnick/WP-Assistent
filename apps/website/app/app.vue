@@ -4,7 +4,7 @@ import sans from '@fontsource-variable/instrument-sans/files/instrument-sans-lat
 
 const base = useRuntimeConfig().app.baseURL
 const title = 'WP-Assistent: WordPress mit Claude, Codex oder Cursor pflegen'
-const description = 'Dein KI-Agent kommt per SSH und WP-CLI auf deine WordPress-Seiten. Live-Seiten kann er zuerst nur lesen, vor jeder Änderung wird die Datenbank gesichert. Vorabversion für Linux, quelloffen.'
+const description = 'Dein KI-Agent kommt per SSH und WP-CLI auf deine WordPress-Seiten. Live-Seiten kann er zuerst nur lesen, vor jeder Änderung wird die Datenbank gesichert. Vorabversion für macOS, Windows und Linux, quelloffen.'
 
 useHead({
   link: [

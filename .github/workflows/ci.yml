@@ -151,9 +151,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, name: macos-arm64, node: 24 }
-          - { os: macos-15-intel, name: macos-x64, node: 24.23.0 } # not 24.24.0, see scripts/build-companion.mjs
-          - { os: windows-2025, name: windows-x64, node: 24 }
+          - { os: macos-15, name: macos-arm64, node: 24, file: dmg/*.dmg }
+          - { os: macos-15-intel, name: macos-x64, node: 24.23.0, file: dmg/*.dmg } # not 24.24.0, see scripts/build-companion.mjs
+          - { os: windows-2025, name: windows-x64, node: 24, file: nsis/*-setup.exe }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults: { run: { shell: bash } }
@@ -171,9 +171,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: 'package-${{ matrix.name }}'
-          path: |
-            apps/desktop/src-tauri/target/release/bundle/dmg/*.dmg
-            apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+          path: 'apps/desktop/src-tauri/target/release/bundle/${{ matrix.file }}'
           retention-days: 7
           if-no-files-found: error
 
@@ -201,11 +199,11 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter . --filter '@wp-assistant/server' --filter '@wp-assistant/desktop'
       - uses: actions/download-artifact@v4
         with: { name: 'package-${{ matrix.name }}', path: package }
-      - run: mkdir -p shots && ls -l package/ package/*
+      - run: mkdir -p shots && ls -l package
       - name: Install (macOS)
         if: runner.os == 'macOS'
         run: |
-          dmg="$(ls "$PWD"/package/dmg/*.dmg package/*.dmg 2>/dev/null | head -1)"
+          dmg="$(echo "$PWD"/package/*.dmg)"
           hdiutil attach -nobrowse -readonly "$dmg"
           ditto /Volumes/WP-Assistent/WP-Assistent.app /Applications/WP-Assistent.app
           hdiutil detach /Volumes/WP-Assistent
@@ -216,7 +214,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $setup = (Get-ChildItem package -Recurse -Filter *-setup.exe).FullName
+          $setup = (Get-ChildItem package -Filter *-setup.exe).FullName
           $p = Start-Process $setup /S -Wait -PassThru
           if ($p.ExitCode) { throw "the installer ended with $($p.ExitCode)" }
           $dir = "$env:LOCALAPPDATA\WP-Assistent"

@@ -21,3 +21,9 @@ Drei Zugänge, wie es sie auch in echt gibt:
 
 Alles lauscht nur auf `127.0.0.1`. Passwort und Schlüssel entstehen bei jedem Start neu. Der letzte Zugang steuert das
 Docker dieses Rechners, deshalb gibt es ihn nur mit Schlüssel. Nach dem Testen `pnpm wordpress:down` ausführen.
+
+## macOS und Windows
+
+`runner.mjs` richtet dasselbe WordPress auf den Rechnern von GitHub ein: unter Windows mit diesem Docker-Aufbau in WSL, unter
+macOS direkt mit Homebrew und dem SSH-Server des Systems, ohne den Zugang mit Container. Es ändert den Rechner dafür
+(Benutzer, Dienste) und läuft deshalb nur mit `CI=true`.

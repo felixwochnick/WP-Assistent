@@ -62,20 +62,15 @@ export async function inTerminal(command: readonly string[], env: NodeJS.Process
       pty.onExit(({ exitCode }) => setTimeout(() => resolve({ code: exitCode, out }), 100));
     });
   }
-  // Not a pipe of Node, which is a socket: the `script` of macOS refuses that.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tty-'));
-  execFileSync('mkfifo', [path.join(dir, 'in')]);
-  const input = fs.openSync(path.join(dir, 'in'), 'r+');
-  try {
-    return await new Promise((resolve) => {
-      const linux = ['-qec', command.map((a) => `'${a}'`).join(' '), '/dev/null'];
-      const child = spawn('script', process.platform === 'linux' ? linux : ['-q', '/dev/null', ...command], { env: { ...env, SHELL: '/bin/sh' }, stdio: [input, 'pipe', 'pipe'] });
-      child.stdout!.on('data', (d) => read(String(d), (t) => fs.writeSync(input, `${t}\n`)));
-      child.stderr!.on('data', (d) => (out += d));
-      child.on('close', (code) => resolve({ code, out }));
-    });
-  } finally {
-    fs.closeSync(input);
-    removeDir(dir);
-  }
+  // `script` gets its input from `cat`: a pipe of Node is a socket (in macOS a FIFO as well), and the `script` of macOS refuses that.
+  const linux = ['-qec', command.map((a) => `'${a}'`).join(' '), '/dev/null'];
+  const run = ['-c', 'exec 3<&0; exec < <(exec cat <&3 2>/dev/null) 3<&-; script "$@"; exit $?', 'bash', ...(process.platform === 'linux' ? linux : ['-q', '/dev/null', ...command])];
+  return new Promise((resolve) => {
+    const child = spawn('bash', run, { env: { ...env, SHELL: '/bin/sh' }, stdio: 'pipe' });
+    child.stdin.on('error', () => {}); // it has ended
+    child.stdout.on('data', (d) => read(String(d), (t) => child.stdin.write(`${t}\n`)));
+    child.stderr.on('data', (d) => (out += d));
+    child.on('exit', () => child.stdin.end());
+    child.on('close', (code) => resolve({ code, out }));
+  });
 }

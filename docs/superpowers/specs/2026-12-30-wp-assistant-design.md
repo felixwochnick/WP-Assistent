@@ -33,7 +33,9 @@ WordPress. Versionen erscheinen früh als Pre-Release auf GitHub.
 - Eigener KI-Chat in der App, eigene Anbindung an Bilddienste (Agenten bringen deren Links mit)
 - Sicherung von Dateien, Umzug von Seiten zwischen Hostern
 - Kauf-Plugins als ZIP
-- Windows. Zuerst wird für **Linux** gebaut und getestet, danach für macOS auf Apple Silicon.
+
+Zuerst wurde für **Linux** gebaut und getestet. Seit 0.3.0 gibt es die App auch für macOS und Windows, siehe
+[macOS und Windows](2026-12-31-macos-windows-design.md).
 
 ## Was man sieht
 
@@ -107,8 +109,8 @@ Agent ──stdio──► wp-assistant mcp-stdio ──► lokaler Dienst ◄�
 
 - Die App nutzt das `ssh` des Betriebssystems. Damit gelten `~/.ssh/config`, `known_hosts` und der SSH-Agent.
 - **Anmeldung mit Schlüssel oder mit Passwort.** Das Passwort gibt man einmal beim Verbinden ein. Es liegt nur im
-  Schlüsselbund des Systems (Linux: Secret Service, z. B. GNOME-Schlüsselbund; später macOS: Schlüsselbund). `ssh` holt es
-  bei der Anmeldung über ein Hilfsprogramm der App (`SSH_ASKPASS`). Es steht nie in der Konfiguration, im Protokoll, in
+  Schlüsselbund des Systems (Linux: Secret Service, z. B. GNOME-Schlüsselbund; macOS: Schlüsselbund; Windows:
+  Anmeldeinformationsverwaltung). `ssh` holt es bei der Anmeldung über ein Hilfsprogramm der App (`SSH_ASKPASS`). Es steht nie in der Konfiguration, im Protokoll, in
   einer Befehlszeile oder in einer Antwort an einen Agenten.
 - Das Hilfsprogramm antwortet nur auf die Passwortfrage genau des Servers, zu dem das Passwort gehört. Pro Verbindung
   gibt es einen Versuch, damit ein falsches Passwort nicht zur Sperre beim Hoster führt. Danach beendet das
@@ -191,7 +193,8 @@ Hosters lädt dann beliebige Adressen.
 | **1. Kern (Linux)** | Dienst mit MCP und SSH. Claude installiert ein Plugin und lädt ein Bild auf ein WordPress in Docker, mit Schlüssel und mit Passwort. Bedient wird über die Befehlszeile. |
 | **2. App (Linux) und Website** | Fenster und Menüleiste, Seiten verbinden, Ordner freigeben, Claude verbinden, Protokoll, Sicherungen zurückspielen. Website auf GitHub Pages. |
 | **3. Echte Seiten** | Prüfung mit einer IONOS-Seite und was sich dabei zeigt |
-| **4. macOS und Auslieferung** | Schlüsselbund und Paket für macOS, signierte App, Updates |
+| **4. macOS und Windows** | Schlüsselbund, SSH, Start beim Anmelden und Pakete für beide Systeme, auf GitHub gebaut und benutzt |
+| **5. Auslieferung** | Signierte App, Updates, Download auf der Website |
 
 Die Regeln für echte Seiten (nur lesen, Sicherung) stecken schon in Schritt 1, weil `wp_write` ohne sie nicht auf echte
 Seiten losgelassen werden darf. Die Oberfläche dafür kam mit Schritt 2 gleich mit, Schritt 3 ist damit vor allem der Test

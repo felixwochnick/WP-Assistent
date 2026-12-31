@@ -47,7 +47,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd files && sha256sum * > SHA256SUMS && cat SHA256SUMS)
           v="${GITHUB_REF_NAME#v}"
+          (cd files && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          expected="SHA256SUMS
+          WP-Assistent_${v}_aarch64.AppImage
+          WP-Assistent_${v}_aarch64.dmg
+          WP-Assistent_${v}_amd64.AppImage
+          WP-Assistent_${v}_amd64.deb
+          WP-Assistent_${v}_arm64.deb
+          WP-Assistent_${v}_x64-setup.exe
+          WP-Assistent_${v}_x64.dmg
+          wp-assistant-${v}-linux-arm64.tar.gz
+          wp-assistant-${v}-linux-x64.tar.gz"
+          diff <(sort <<< "$expected") <(ls files | sort) || { echo "::error::Files are missing or have other names"; exit 1; }
           awk -v v="$v" '$0 ~ "^## " v "( |$)" {f=1; next} /^## / && f {exit} f' CHANGELOG.md > notes.md
           gh release create "$GITHUB_REF_NAME" files/* --prerelease --verify-tag --title "WP-Assistent $v (Pre-Release)" --notes-file notes.md

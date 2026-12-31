@@ -2,7 +2,7 @@
 import { version } from '../../package.json'
 
 const LEAD = 'Über WP-Assistent kommt dein Agent per SSH und WP-CLI auf deine Seiten und die deiner Kunden. Live-Seiten kann er zuerst nur lesen. Erlaubst du Änderungen, sichert die App vor jeder die Datenbank.'
-const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot', 'Gemini CLI']
+const NAMES = ['Claude', 'ChatGPT', 'Codex', 'Cursor', 'GitHub Copilot']
 
 const MEDIA = [
   { title: 'Von deinem Rechner', text: 'Nur aus Ordnern, die du freigibst. Versteckte Dateien bleiben außen vor. Ein Bild, das du nur in den Chat ziehst, kommt bei WP-Assistent nicht an.' },
@@ -32,12 +32,12 @@ const LIMITS = [
   { title: 'Was ein Agent liest, geht an seinen Anbieter', text: 'Das können personenbezogene Daten und Bestellungen sein oder Schlüssel, die ein Plugin in seinen Optionen ablegt. Kläre das, bevor du solche Seiten verbindest.' },
   { title: 'Gesichert wird nur die Datenbank', text: 'Gelöschte Dateien kommen damit nicht zurück, hochgeladene verschwinden nicht. Tabellen, die erst nach der Sicherung entstanden sind, bleiben stehen.' },
   { title: 'Testseiten werden nicht gesichert', text: 'Agenten dürfen sie sofort ändern. Ordne eine Seite, auf die es ankommt, deshalb immer als Live ein.' },
-  { title: 'Nicht in dieser Version', text: 'Agenten im Browser oder auf dem Handy, Hoster ohne SSH, Umzug zu einem anderen Hoster, gekaufte Plugins als ZIP-Datei und Windows.' }
+  { title: 'Nicht in dieser Version', text: 'Agenten im Browser oder auf dem Handy, Hoster ohne SSH, Umzug zu einem anderen Hoster und gekaufte Plugins als ZIP-Datei.' }
 ]
 
 const NEEDS = [
-  'Linux mit `ssh`',
-  'Für die Anmeldung mit Passwort: ein Schlüsselbund (GNOME, KDE) und `secret-tool`, im Paket `libsecret-tools` (Debian, Ubuntu) oder `libsecret` (Arch, Fedora)',
+  'macOS ab 13.5, Windows 10 oder 11 (x64) oder Linux',
+  'Unter Linux für die Anmeldung mit Passwort: ein Schlüsselbund (GNOME, KDE) und `secret-tool`, im Paket `libsecret-tools` (Debian, Ubuntu) oder `libsecret` (Arch, Fedora)',
   'Eine WordPress-Seite mit SSH-Zugang und WP-CLI, direkt auf dem Server oder in einem Docker-Container',
   'Ein Agent aus der Liste oben'
 ]
@@ -50,9 +50,10 @@ wp-assistant log
 wp-assistant help`
 
 const STATUS = [
-  { part: 'App und Befehlszeile für Linux', state: 'Vorhanden', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
-  { part: 'Seiten bei einem Hoster', state: 'Nicht getestet', text: 'Eine Prüfung ist geplant.' },
-  { part: 'macOS auf Apple Silicon', state: 'Geplant', text: 'Kommt nach Linux.' }
+  { part: 'Linux', state: 'Vorhanden', text: 'Getestet mit WordPress in Docker, Anmeldung mit Schlüssel und mit Passwort.' },
+  { part: 'macOS und Windows', state: 'Neu', text: 'Automatisch getestet: installieren, Seite und Agent verbinden, ändern, zurückspielen. Von Hand hat sie dort noch niemand benutzt.' },
+  { part: 'Signierte Pakete', state: 'Offen', text: 'macOS und Windows halten die App beim ersten Start auf. Die Anleitung im Repository beschreibt, wie du sie öffnest.' },
+  { part: 'Seiten bei einem Hoster', state: 'Nicht getestet', text: 'Eine Prüfung ist geplant.' }
 ]
 </script>
 
@@ -88,7 +89,7 @@ const STATUS = [
             und weiteren mit MCP
           </p>
           <p class="max-sm:mt-2 max-sm:w-full xl:ml-auto">
-            <a href="#stand" class="link font-medium!">Vorabversion {{ version }} für Linux</a>
+            <a href="#stand" class="link font-medium!">Vorabversion {{ version }} für macOS, Windows, Linux</a>
           </p>
         </div>
       </UContainer>
@@ -212,7 +213,7 @@ const STATUS = [
     <PageSection
       id="einrichtung"
       title="Einrichtung"
-      text="Bisher unter Linux. Fang mit einer Testseite an."
+      text="Unter macOS, Windows und Linux gleich. Fang mit einer Testseite an."
     >
 
       <div class="mt-10 grid gap-y-12 lg:mt-14 lg:grid-cols-[7fr_13fr]">

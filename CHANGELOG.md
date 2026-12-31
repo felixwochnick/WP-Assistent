@@ -1,5 +1,29 @@
 # Änderungen
 
+## 0.3.0
+
+Jetzt auch für macOS und Windows.
+
+- Pakete für Macs mit Apple-Chip und mit Intel-Prozessor (ab macOS 13.5) und für Windows 10 und 11 (x64)
+- SSH-Passwörter liegen dort im Schlüsselbund von macOS oder in der Anmeldeinformationsverwaltung von Windows.
+- Das Fenster schließen lässt die App in der Menüleiste oder im Infobereich der Taskleiste weiterlaufen. Start beim
+  Anmelden geht auf allen Systemen.
+- Agenten verbindet die App auch dort selbst. Unter Windows findet sie Claude Desktop an den alten und neuen Orten.
+- Unter „Medien“ steht jetzt, wenn ein freigegebener Ordner fehlt oder das System den Zugriff verweigert.
+
+**Erster Start:** Die Pakete sind nicht signiert, macOS und Windows halten die App deshalb auf.
+
+- macOS: „Fertig“, dann Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“
+- Windows: „Weitere Informationen“, dann „Trotzdem ausführen“. Mit eingeschalteter „Smart App Control“ startet sie nicht.
+
+Getestet auf Rechnern von GitHub (macOS 15 mit beiden Prozessoren, Windows Server 2025, Ubuntu 22.04): installieren,
+Seite mit Passwort verbinden, Agent verbinden, ändern, sichern, zurückspielen. Von Hand hat sie unter macOS und Windows
+noch niemand benutzt, und bei einem Hoster ist sie noch nicht getestet.
+
+Welche Datei? `aarch64.dmg` für Macs mit Apple-Chip, `x64.dmg` für Macs mit Intel-Prozessor, `x64-setup.exe` für Windows,
+`.deb` für Debian und Ubuntu ab 22.04, `.AppImage` für andere Linux-Systeme, `.tar.gz` nur für die Befehlszeile unter Linux.
+Bei Linux stehen `amd64` und `x64` für übliche PCs, `arm64` und `aarch64` für ARM-Rechner.
+
 ## 0.2.0
 
 Alle gängigen Agenten, neues Aussehen.
