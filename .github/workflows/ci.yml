@@ -224,10 +224,13 @@ jobs:
       - name: The program
         run: '"$WPA_PROGRAM" version && "$WPA_PROGRAM" agent list'
       - name: WordPress
+        id: wordpress
         run: node dev/wordpress/runner.mjs up > /dev/null
+        timeout-minutes: 12
       - run: node dev/wordpress/e2e.mjs
+        timeout-minutes: 15
       - name: Use the installed app
-        if: always()
+        if: ${{ !cancelled() && steps.wordpress.outcome == 'success' }}
         run: node dev/wordpress/e2e.mjs packaged
       - uses: actions/upload-artifact@v4
         if: always()

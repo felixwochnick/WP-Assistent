@@ -25,5 +25,5 @@ Docker dieses Rechners, deshalb gibt es ihn nur mit Schlüssel. Nach dem Testen 
 ## macOS und Windows
 
 `runner.mjs` richtet dasselbe WordPress auf den Rechnern von GitHub ein: unter Windows mit diesem Docker-Aufbau in WSL, unter
-macOS direkt mit Homebrew und dem SSH-Server des Systems, ohne den Zugang mit Container. Es ändert den Rechner dafür
+macOS direkt mit fertigem PHP und MySQL und dem SSH-Server des Systems, ohne den Zugang mit Container. Es ändert den Rechner dafür
 (Benutzer, Dienste) und läuft deshalb nur mit `CI=true`.
