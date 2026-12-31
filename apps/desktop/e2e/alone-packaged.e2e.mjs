@@ -206,6 +206,11 @@ test('the app on a Mac: window, agent, quit, start at login', { skip: !MAC && 'm
   assert.equal((await service()).pid, pid, 'the service of the app');
   await new Promise((r) => setTimeout(r, 6000)); // the window looks every few seconds
   shot('mac-site');
+  // Quitting takes a moment, longer with an agent. Who opens the app again in that time gets a new one.
+  quit();
+  spawn(APP, ['--background'], { detached: true, stdio: 'ignore' }).unref();
+  await becomes(kind, (k) => k === 'UIElement');
+  await becomes(service, (s) => s && s.pid !== pid);
   await withoutApp(agent, quit);
   await agent.client.close();
   process.kill((await service()).pid);

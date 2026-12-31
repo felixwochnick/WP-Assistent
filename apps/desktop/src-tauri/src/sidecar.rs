@@ -22,6 +22,8 @@ use tauri::{AppHandle, Emitter, Manager};
 /// Restarts after a crash within this window; more than `MAX_RESTARTS` and we give up and show the error.
 const RESTART_WINDOW: Duration = Duration::from_secs(120);
 const MAX_RESTARTS: usize = 4;
+/// How long to wait for the program when it is asked to stop.
+pub const PATIENCE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Serialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -346,20 +348,20 @@ impl Sidecar {
     }
 
     /// Ask the program to stop by closing its stdin. Usually it is gone at once; when it still finishes a change of a site,
-    /// it goes on by itself.
-    pub fn stop(&self) {
+    /// it goes on by itself, without somebody waiting for it.
+    pub fn stop(&self, patience: Duration) {
         let mut inner = self.inner.lock().unwrap();
         inner.stopping = true;
         inner.stdin = None;
         if let Some(mut child) = inner.child.take() {
-            wait(&mut child, Duration::from_secs(2));
+            wait(&mut child, patience);
         }
         inner.status = ServerStatus::new(ServerState::Stopped);
     }
 
     /// Start again (button "Erneut versuchen" after an error).
     pub fn restart(&self, app: &AppHandle) {
-        self.stop();
+        self.stop(PATIENCE);
         self.inner.lock().unwrap().restarts.clear();
         self.start(app);
     }

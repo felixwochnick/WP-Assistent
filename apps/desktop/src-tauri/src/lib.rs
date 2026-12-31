@@ -227,7 +227,18 @@ pub fn run() {
         .expect("error while building the app");
 
     app.run(|app, event| match event {
-        RunEvent::Exit => app.state::<Sidecar>().stop(),
+        RunEvent::Exit => {
+            // Somebody may open the app again while this one is still ending. The new one must not find this one: it would end
+            // itself.
+            tauri_plugin_single_instance::destroy(app);
+            // macOS hands a click on the app to this process as long as it is there, so it does not wait for the service.
+            let patience = if cfg!(target_os = "macos") {
+                Duration::ZERO
+            } else {
+                sidecar::PATIENCE
+            };
+            app.state::<Sidecar>().stop(patience);
+        }
         // The app only ends through "Beenden" (an exit with a code), never because its window went away.
         RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         // A click on the icon in the Dock.

@@ -11,6 +11,7 @@ Jetzt auch für macOS und Windows.
 - Agenten verbindet die App auch dort selbst. Unter Windows findet sie Claude Desktop an den alten und neuen Orten.
 - „Medien“ zeigt an, wenn ein freigegebener Ordner fehlt oder das System den Zugriff verweigert.
 - Auf kleinen Bildschirmen öffnet sich das Fenster nur so groß, wie Platz ist.
+- Beendest du die App und öffnest sie gleich wieder, startet sie. Bisher konnte dieser Start verloren gehen.
 - Die Lizenzen der Programmteile im Fenster liegen den Paketen bei. In 0.1.0 und 0.2.0 fehlten sie.
 
 **Erster Start:** Die Pakete sind nicht signiert, macOS und Windows halten die App deshalb auf.
