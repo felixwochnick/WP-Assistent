@@ -8,8 +8,8 @@ import { tempDir } from './helpers.js';
 
 const app = (program: string | undefined, home: string, platform: NodeJS.Platform) => new Autostart(program, systemEntry(platform, {}, home));
 
-test('Linux: the entry starts the app without its window', async (t) => {
-  const home = tempDir(t);
+test('Linux: the entry starts the app without its window', async () => {
+  const home = tempDir();
   const file = path.join(home, '.config/autostart/wp-assistant.desktop');
   const autostart = app('/opt/wp-assistant-app', home, 'linux');
   assert.equal(await autostart.enabled(), false);
@@ -24,8 +24,8 @@ test('Linux: the entry starts the app without its window', async (t) => {
   assert.ok(!fs.existsSync(file));
 });
 
-test('Linux: an entry that the desktop has switched off is off, and stays off', async (t) => {
-  const home = tempDir(t);
+test('Linux: an entry that the desktop has switched off is off, and stays off', async () => {
+  const home = tempDir();
   const file = path.join(home, '.config/autostart/wp-assistant.desktop');
   const autostart = app('/opt/wp-assistant-app', home, 'linux');
   for (const line of ['X-GNOME-Autostart-enabled=false', 'Hidden=true', 'X-MATE-Autostart-enabled=false']) {
@@ -46,8 +46,8 @@ test('Linux: special characters in the path stay special characters', () => {
   assert.match(DESKTOP_ENTRY.whole(['/a/100%/$x "y"', '--background']), /^Exec="\/a\/100%%\/\\\\\$x \\\\"y\\\\"" --background$/m);
 });
 
-test('macOS: a launch agent, which follows the app and can be switched off', async (t) => {
-  const home = tempDir(t);
+test('macOS: a launch agent, which follows the app and can be switched off', async () => {
+  const home = tempDir();
   const file = path.join(home, 'Library/LaunchAgents/io.github.felixwochnick.wp-assistant.plist');
   const program = '/Applications/WP-Assistent.app/Contents/MacOS/wp-assistant-app';
   const autostart = app(program, home, 'darwin');
@@ -108,8 +108,8 @@ test('Windows: a value under "Run", which the Task Manager can switch off', asyn
   assert.equal(values.size, 0);
 });
 
-test('without the app there is nothing to start', async (t) => {
-  const home = tempDir(t);
+test('without the app there is nothing to start', async () => {
+  const home = tempDir();
   for (const platform of ['linux', 'darwin'] as const) {
     const autostart = app(undefined, home, platform);
     await autostart.set(true);

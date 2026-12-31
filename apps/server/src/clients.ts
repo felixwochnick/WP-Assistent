@@ -15,7 +15,7 @@ import { isObject, readEntry, writeEntry, type Entry } from './config-file.js';
 import { locations } from './environment.js';
 import { messageOf, UserError } from './errors.js';
 import { moveOver } from './paths.js';
-import { run } from './process.js';
+import { run, windowsProgram } from './process.js';
 
 export const ENTRY = 'wp-assistant';
 /** Added to the name of the file. A name of our own: people make a .bak themselves. */
@@ -177,7 +177,7 @@ export class Clients {
     const env = Object.fromEntries(Object.entries(all).filter(([k]) => !/^(CLAUDE(CODE$|_CODE_)|PATH$)/i.test(k)));
     // Installed with npm, claude is a script that needs the "node" next to it.
     Object.assign(env, { HOME: home, PATH: `${path.dirname(command)}${path.delimiter}${all.PATH ?? ''}` }, platform === 'win32' ? { USERPROFILE: home } : {});
-    const [file, line, verbatim] = command.endsWith('.cmd') ? [all.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(cmdQuote).join(' ')}"`], true] : [command, args, false];
+    const [file, line, verbatim] = command.endsWith('.cmd') ? [windowsProgram('cmd.exe'), ['/d', '/s', '/c', `"${[command, ...args].map(cmdQuote).join(' ')}"`], true] : [command, args, false];
     const r = await run(file, line, { timeoutMs: 30_000, env, verbatim });
     if (r.code !== 0) throw new UserError(`Claude Code hat den Eintrag nicht geändert: ${(r.stderr.trim() || r.stdout.toString('utf8').trim() || 'keine Antwort').slice(0, 500)}`);
   }
@@ -221,6 +221,7 @@ function replaceFile(file: string, text: string): void {
     try {
       fs.writeFileSync(temp, content, { mode: 0o600 });
       fs.chmodSync(temp, mode); // not limited by the umask
+      if (process.platform === 'win32' && fs.existsSync(to)) fs.chmodSync(to, 0o666); // a read-only file would not be replaced
       moveOver(temp, to);
     } finally {
       fs.rmSync(temp, { force: true });

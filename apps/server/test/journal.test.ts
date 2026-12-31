@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { Assistant } from '../src/assistant.js';
 import { newSite } from '../src/config.js';
 import { createFolders, resolvePaths } from '../src/paths.js';
@@ -11,16 +11,16 @@ import type { RunResult } from '../src/process.js';
 import { plainEnv, tempDir } from './helpers.js';
 
 /** Its server answers with this, without any network. */
-function answering(t: TestContext, r: Partial<RunResult>) {
-  const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) })), askpass: ['false'] });
+function answering(r: Partial<RunResult>) {
+  const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir() })), askpass: ['false'] });
   assistant.config.update((c) => c.sites.push(newSite({ id: 'a', name: 'a', kind: 'test', ssh: { host: 'ssh.example.org', auth: 'key' }, wp: { path: '/srv/www', command: ['wp'] } })));
   assistant.wordpress.wp = async () => ({ code: 0, stdout: Buffer.alloc(0), stderr: '', timedOut: false, truncated: false, ...r });
   return assistant;
 }
 
-test('the log says why something failed, and "no" is no failure', async (t) => {
+test('the log says why something failed, and "no" is no failure', async () => {
   const logged = async (r: Partial<RunResult>, args: string[]) => {
-    const assistant = answering(t, r);
+    const assistant = answering(r);
     await assistant.write('a', args);
     const [e] = assistant.journal.list();
     return [e!.ok, e!.error];
@@ -35,8 +35,8 @@ test('the log says why something failed, and "no" is no failure', async (t) => {
   assert.match(String(error), /kann der Befehl noch laufen/);
 });
 
-test('the last use and the last change of a site; old changes are found behind any number of reads', async (t) => {
-  const assistant = answering(t, {});
+test('the last use and the last change of a site; old changes are found behind any number of reads', async () => {
+  const assistant = answering({});
   const seen = () => assistant.overview().sites.a!;
   const { journal } = assistant;
   const entry = { site: 'a', args: ['x'], ok: true, ms: 1 };
@@ -50,8 +50,8 @@ test('the last use and the last change of a site; old changes are found behind a
   assert.deepEqual(journal.list(1, { changes: true }).map((e) => e.site), ['b']);
 });
 
-test('the log keeps what was refused, in the language of the person', async (t) => {
-  const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) })), askpass: ['false'] });
+test('the log keeps what was refused, in the language of the person', async () => {
+  const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir() })), askpass: ['false'] });
   const site = newSite({ id: 'laden', name: 'Laden', kind: 'live', ssh: { host: 'ssh.example.org', auth: 'password' }, wp: { path: '/srv/www', command: ['wp'] } });
   assistant.config.update((c) => c.sites.push(site));
   await assert.rejects(assistant.read('laden', ['plugin', 'delete', 'akismet']), /not one of the reading commands/);
@@ -64,8 +64,8 @@ test('the log keeps what was refused, in the language of the person', async (t) 
   ]);
 });
 
-test('the log names the agent, and the overview tells the latest of every site', async (t) => {
-  const home = tempDir(t);
+test('the log names the agent, and the overview tells the latest of every site', async () => {
+  const home = tempDir();
   const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: home })), askpass: ['false'] });
   for (const id of ['a', 'b', 'c']) assistant.config.update((c) => c.sites.push(newSite({ id, name: id, kind: 'live', ssh: { host: 'ssh.example.org', auth: 'password' }, wp: { path: '/srv/www', command: ['wp'] } })));
   assert.deepEqual(assistant.overview(), { sites: { a: {}, b: {}, c: {} }, recent: [] });
@@ -83,8 +83,8 @@ test('the log names the agent, and the overview tells the latest of every site',
   assert.deepEqual(assistant.journal.list(10, { site: 'b' }).map((e) => e.action), ['upload_media', 'wp_read']);
 });
 
-test('on the command line, an agent cannot forge or hide a line of the log', async (t) => {
-  const home = tempDir(t);
+test('on the command line, an agent cannot forge or hide a line of the log', async () => {
+  const home = tempDir();
   const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: home })), askpass: ['false'] });
   await assert.rejects(assistant.write('a', ['x\n30.12.2026, 09:15:02\ta\tCodex\tok\twp_write plugin delete akismet'], undefined, 'Cursor'));
   await assert.rejects(assistant.read(`b\u001b[2K\r30.12.2026${'x'.repeat(500)}`, ['a\u202Eb'], 'Cursor'));
@@ -95,8 +95,8 @@ test('on the command line, an agent cannot forge or hide a line of the log', asy
   assert.ok(lines[0]!.split('\t')[1]!.length <= 100);
 });
 
-test('the log tells what was refused from what went wrong', async (t) => {
-  const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) })), askpass: ['false'] });
+test('the log tells what was refused from what went wrong', async () => {
+  const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir() })), askpass: ['false'] });
   assistant.config.update((c) => c.sites.push(newSite({ id: 'test', name: 'Test', kind: 'test', ssh: { host: '127.0.0.1', port: 1, auth: 'key' }, wp: { path: '/srv/www', command: ['wp'] } })));
   await assert.rejects(assistant.write('test', ['plugin', 'delete', 'akismet']));
   await assert.rejects(assistant.upload('test', { file: '/etc/hostname' }));

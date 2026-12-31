@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ConfigStore, newSite } from '../src/config.js';
 import { inTerminal, noTerminal, plainEnv, tempDir } from './helpers.js';
@@ -9,8 +9,8 @@ import { inTerminal, noTerminal, plainEnv, tempDir } from './helpers.js';
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
 /** A live site and the command line, once through a pipe and once in a terminal. */
-function computer(t: TestContext) {
-  const home = tempDir(t);
+function computer() {
+  const home = tempDir();
   const store = new ConfigStore(`${home}/config/sites.json`);
   store.update((c) => c.sites.push(newSite({ id: 'laden', name: 'Laden', kind: 'live', ssh: { host: 'ssh.invalid', auth: 'key' }, wp: { path: '/srv/www', command: ['wp'] } })));
   const env = { ...plainEnv(home), WP_ASSISTANT_HOME: home };
@@ -39,8 +39,8 @@ const CONNECTING = [
   ['site', 'add', 'Laden 2', '--host', 'ssh.invalid', '--path', '/srv/www', '--test', '--fingerprint', 'SHA256:x'], ['site', 'add', 'Laden 2', '--host', 'ssh.invalid', '--path', '/srv/www'],
 ];
 
-test('nothing that protects a live site can be switched off without a person', async (t) => {
-  const { config, pipe } = computer(t);
+test('nothing that protects a live site can be switched off without a person', async () => {
+  const { config, pipe } = computer();
   const before = config();
   await Promise.all([...RELEASES, ...CONNECTING].flatMap((args) => [
     pipe(args).then((r) => assert.match(`${r.code} ${r.out}`, /^1 Das muss jemand in einem Terminal bestätigen/)),
@@ -50,8 +50,8 @@ test('nothing that protects a live site can be switched off without a person', a
   assert.match((await pipe(CONNECTING.at(-1)!)).out, /Mit --live geht es auch so/);
 });
 
-test('nor in the terminal of an agent, nor when the person says no', { skip: noTerminal }, async (t) => {
-  const { config, terminal } = computer(t);
+test('nor in the terminal of an agent, nor when the person says no', { skip: noTerminal }, async () => {
+  const { config, terminal } = computer();
   const before = config();
   await Promise.all([
     ...[...RELEASES, ...CONNECTING].map((args) => terminal([...args, '--yes'], 'j', { CLAUDECODE: '1' }).then((r) => assert.match(`${r.code} ${r.out}`, /^1 \s*Das entscheidet ein Mensch, nicht ein Agent \(Claude Code\)/))),
@@ -60,8 +60,8 @@ test('nor in the terminal of an agent, nor when the person says no', { skip: noT
   assert.deepEqual(config(), before);
 });
 
-test('a person in a terminal can, and what makes a site safer needs no question', { skip: noTerminal }, async (t) => {
-  const { site, pipe, terminal } = computer(t);
+test('a person in a terminal can, and what makes a site safer needs no question', { skip: noTerminal }, async () => {
+  const { site, pipe, terminal } = computer();
   const yes = await terminal(['site', 'access', 'laden', 'write']);
   assert.match(`${yes.code} ${yes.out}`, /^0 \s*„Laden“ ist live\. Dürfen Agenten sie ändern\?[^]*jetzt ändern/);
   assert.equal(site().access, 'write');

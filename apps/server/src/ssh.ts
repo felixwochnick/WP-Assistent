@@ -14,7 +14,7 @@ import { ASKPASS_ENV, REASONS, type AskpassTarget } from './askpass.js';
 import type { Site } from './config.js';
 import { UserError } from './errors.js';
 import type { Paths } from './paths.js';
-import { run, type RunOptions, type RunResult } from './process.js';
+import { run, windowsProgram, type RunOptions, type RunResult } from './process.js';
 import { quote } from './quote.js';
 
 /** What is needed to log in; a site that is being connected is not in the configuration yet. */
@@ -49,13 +49,10 @@ const WINDOWS = process.platform === 'win32';
 /** Longest path of a Unix socket on macOS (Linux: 108). While ssh creates the socket, it appends up to 18 characters. */
 const MAX_SOCKET_PATH = 104 - 18;
 
-/**
- * In Windows first its own ssh: one that came with Git knows neither its agent nor its paths. Always with the folder, because
- * Windows would look for a mere name in the current folder first, which can be a project of somebody else.
- */
+/** In Windows first its own ssh: one that came with Git knows neither its agent nor its paths. Always with the folder, see windowsProgram. */
 function program(name: 'ssh' | 'ssh-keygen'): string {
   if (!WINDOWS) return name;
-  const folders = [path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH'), ...(process.env.PATH ?? '').split(';').filter((d) => path.isAbsolute(d))];
+  const folders = [windowsProgram('OpenSSH'), ...(process.env.PATH ?? '').split(';').filter((d) => path.isAbsolute(d))];
   const files = folders.map((d) => path.join(d, `${name}.exe`));
   return files.find((f) => fs.existsSync(f)) ?? files[0]!;
 }

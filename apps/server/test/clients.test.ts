@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { AGENTS } from '../src/agents.js';
 import { Clients, cmdQuote } from '../src/clients.js';
 import { readEntry } from '../src/config-file.js';
@@ -13,8 +13,8 @@ const platform = WINDOWS ? 'win32' : 'linux';
 const CLAUDE = WINDOWS ? 'AppData/Roaming/Claude' : '.config/Claude';
 
 /** A home folder with Claude Desktop and a `claude` that writes down how it is called and changes its file. */
-function computer(t: TestContext) {
-  const home = tempDir(t);
+function computer() {
+  const home = tempDir();
   const desktop = path.join(home, CLAUDE, 'claude_desktop_config.json');
   fs.mkdirSync(path.dirname(desktop), { recursive: true });
   const bin = path.join(home, '.local/bin/claude');
@@ -37,8 +37,8 @@ fs.writeFileSync(file, JSON.stringify(data));
   return { home, desktop, bin, started, clients, state, calls };
 }
 
-test('Claude Desktop: only our entry changes, and the previous file is kept', async (t) => {
-  const { desktop, clients, state } = computer(t);
+test('Claude Desktop: only our entry changes, and the previous file is kept', async () => {
+  const { desktop, clients, state } = computer();
   const before = '{\n\t"globalShortcut": "Alt+C",\n\t"mcpServers": {\n\t\t"notes": { "command": "npx", "args": ["notes"], "env": { "KEY": "x" } }\n\t}\n}\n';
   fs.writeFileSync(desktop, before, { mode: 0o640 });
   assert.equal(state('claude-desktop').state, 'off');
@@ -54,15 +54,15 @@ test('Claude Desktop: only our entry changes, and the previous file is kept', as
   await clients.disconnect('claude-desktop'); // nothing to do
 });
 
-test('Claude Desktop: started for the first time, no file yet', async (t) => {
-  const { desktop, clients, state } = computer(t);
+test('Claude Desktop: started for the first time, no file yet', async () => {
+  const { desktop, clients, state } = computer();
   await clients.connect('claude-desktop');
   assert.equal(state('claude-desktop').state, 'connected');
   assert.equal(permissions(desktop), 0o600);
 });
 
-test('Claude Desktop: gets the variables that say where the files are', async (t) => {
-  const { home, desktop } = computer(t);
+test('Claude Desktop: gets the variables that say where the files are', async () => {
+  const { home, desktop } = computer();
   const config = path.join(home, '.config');
   const variable = WINDOWS ? 'WP_ASSISTANT_HOME' : 'XDG_CONFIG_HOME';
   fs.writeFileSync(desktop, '{"mcpServers":{"wp-assistant":{"command":"/old","args":["mcp-stdio"],"env":{"A":"b"}}}}');
@@ -70,8 +70,8 @@ test('Claude Desktop: gets the variables that say where the files are', async (t
   assert.deepEqual(JSON.parse(fs.readFileSync(desktop, 'utf8')).mcpServers['wp-assistant'], { command: STDIO[0], args: ['mcp-stdio'], env: { A: 'b', [variable]: config } });
 });
 
-test('Claude Desktop: a file that is not understood is never written', async (t) => {
-  const { desktop, clients, state } = computer(t);
+test('Claude Desktop: a file that is not understood is never written', async () => {
+  const { desktop, clients, state } = computer();
   for (const text of ['{ // mein Kommentar\n "mcpServers": {} }', '{"mcpServers": []}', '[]', '{"mcpServers": {']) {
     fs.writeFileSync(desktop, text);
     assert.equal(state('claude-desktop').state, 'error', text);
@@ -82,8 +82,8 @@ test('Claude Desktop: a file that is not understood is never written', async (t)
   assert.deepEqual(fs.readdirSync(path.dirname(desktop)), ['claude_desktop_config.json'], 'nothing left over');
 });
 
-test('Claude Desktop: a link to the file stays a link', async (t) => {
-  const { home, desktop, clients } = computer(t);
+test('Claude Desktop: a link to the file stays a link', async () => {
+  const { home, desktop, clients } = computer();
   const real = path.join(home, 'dotfiles.json');
   fs.writeFileSync(real, '{}');
   fs.symlinkSync(real, desktop);
@@ -92,23 +92,23 @@ test('Claude Desktop: a link to the file stays a link', async (t) => {
   assert.ok(JSON.parse(fs.readFileSync(real, 'utf8')).mcpServers['wp-assistant']);
 });
 
-test('Claude Desktop: a link that leads nowhere is not replaced by a file', async (t) => {
-  const { home, desktop, clients } = computer(t);
+test('Claude Desktop: a link that leads nowhere is not replaced by a file', async () => {
+  const { home, desktop, clients } = computer();
   fs.symlinkSync(path.join(home, 'not-mounted/config.json'), desktop);
   await assert.rejects(clients.connect('claude-desktop'), /Verknüpfung, ihr Ziel fehlt: .*not-mounted/);
   assert.ok(fs.lstatSync(desktop).isSymbolicLink());
 });
 
-test('a backup copy that somebody made is not touched', async (t) => {
-  const { desktop, clients } = computer(t);
+test('a backup copy that somebody made is not touched', async () => {
+  const { desktop, clients } = computer();
   fs.writeFileSync(desktop, '{}');
   fs.writeFileSync(`${desktop}.bak`, 'from last year');
   await clients.connect('claude-desktop');
   assert.equal(fs.readFileSync(`${desktop}.bak`, 'utf8'), 'from last year');
 });
 
-test('permissions, byte order mark and encoding of the file stay as they are', async (t) => {
-  const { desktop, clients, state } = computer(t);
+test('permissions, byte order mark and encoding of the file stay as they are', async () => {
+  const { desktop, clients, state } = computer();
   fs.writeFileSync(desktop, '\uFEFF{"a": "ü"}');
   for (const mode of [0o664, 0o444]) {
     fs.chmodSync(desktop, mode);
@@ -125,8 +125,8 @@ test('permissions, byte order mark and encoding of the file stay as they are', a
   assert.deepEqual(fs.readFileSync(desktop), latin1);
 });
 
-test('entries of another place are renewed, entries of other programs replaced only on request', async (t) => {
-  const { desktop, clients, state } = computer(t);
+test('entries of another place are renewed, entries of other programs replaced only on request', async () => {
+  const { desktop, clients, state } = computer();
   const write = (entry: unknown) => fs.writeFileSync(desktop, JSON.stringify({ mcpServers: { 'wp-assistant': entry } }));
   write({ command: '/tmp/alt/wp-assistant', args: ['mcp-stdio'], env: { WP_ASSISTANT_HOME: '/x' } });
   assert.deepEqual([state('claude-desktop').state, state('claude-desktop').detail], ['outdated', '/tmp/alt/wp-assistant']);
@@ -146,8 +146,8 @@ test('entries of another place are renewed, entries of other programs replaced o
   assert.deepEqual(JSON.parse(fs.readFileSync(desktop, 'utf8')).mcpServers['wp-assistant'], { command: STDIO[0], args: ['mcp-stdio'] });
 });
 
-test('Claude Code: registered through its command line', async (t) => {
-  const { home, clients, state, calls } = computer(t);
+test('Claude Code: registered through its command line', async () => {
+  const { home, clients, state, calls } = computer();
   assert.deepEqual([state('claude-code').installed, state('claude-code').state], [true, 'off']);
   await clients.connect('claude-code');
   assert.deepEqual(calls(), [['mcp', 'add', '--scope', 'user', 'wp-assistant', '--', ...STDIO]]);
@@ -160,8 +160,8 @@ test('Claude Code: registered through its command line', async (t) => {
   assert.equal(state('claude-code').state, 'off');
 });
 
-test('Claude Code: when the new entry is refused, it says that the old one is gone', async (t) => {
-  const { home, bin, clients, state } = computer(t);
+test('Claude Code: when the new entry is refused, it says that the old one is gone', async () => {
+  const { home, bin, clients, state } = computer();
   const code = WINDOWS ? `${bin}.js` : bin;
   const file = path.join(home, '.claude.json');
   fs.writeFileSync(file, JSON.stringify({ mcpServers: { 'wp-assistant': { command: '/alt', args: ['mcp-stdio'] } } }));
@@ -188,10 +188,10 @@ const OTHERS: Record<string, { file: string; before: string; entry: unknown }> =
   devin: { file: WINDOWS ? 'AppData/Roaming/devin/mcp_config.json' : '.config/devin/mcp_config.json', before: '{\n  "mcpServers": {\n    "docs": {}\n  }\n}\n', entry: { command: STDIO[0], args: ['mcp-stdio'] } },
 };
 
-test('every other agent: only our entry comes and goes, and it looks as the agent wants it', async (t) => {
+test('every other agent: only our entry comes and goes, and it looks as the agent wants it', async () => {
   assert.deepEqual(AGENTS.map((a) => a.id).sort(), ['claude-code', 'claude-desktop', ...Object.keys(OTHERS)].sort());
   for (const [id, { file: name, before, entry }] of Object.entries(OTHERS)) {
-    const { home, clients, state } = computer(t);
+    const { home, clients, state } = computer();
     const { format, servers } = AGENTS.find((a) => a.id === id)!;
     const file = path.join(home, name);
     const written = () => readEntry(fs.readFileSync(file, 'utf8'), format, [...servers, 'wp-assistant']);
@@ -218,8 +218,8 @@ test('every other agent: only our entry comes and goes, and it looks as the agen
   }
 });
 
-test('what the person has set in our entry stays when it is renewed', async (t) => {
-  const { home, clients } = computer(t);
+test('what the person has set in our entry stays when it is renewed', async () => {
+  const { home, clients } = computer();
   const file = path.join(home, '.codex/config.toml');
   fs.mkdirSync(path.dirname(file));
   fs.writeFileSync(file, '[mcp_servers.wp-assistant]\ncommand = "/old"\nargs = ["mcp-stdio"]\nenabled = false\ntool_timeout_sec = 99\n\n[mcp_servers.wp-assistant.tools.wp_read]\napproval_mode = "approve"\n');
@@ -228,16 +228,16 @@ test('what the person has set in our entry stays when it is renewed', async (t) 
     command: STDIO[0], args: ['mcp-stdio'], startup_timeout_sec: 30, tool_timeout_sec: 99, tools: { wp_read: { approval_mode: 'approve' } },
   });
   const opencode = path.join(home, '.config/opencode/opencode.json');
-  fs.mkdirSync(path.dirname(opencode));
+  fs.mkdirSync(path.dirname(opencode), { recursive: true });
   fs.writeFileSync(opencode, '{"mcp":{"wp-assistant":{"type":"local","command":["/old","mcp-stdio"],"environment":{"A":"b"}}}}');
   await clients.connect('opencode');
   assert.deepEqual(JSON.parse(fs.readFileSync(opencode, 'utf8')).mcp['wp-assistant'], { type: 'local', command: STDIO, timeout: 3_000_000, environment: { A: 'b' } });
 });
 
-test('opencode reads two files: the one with our entry is changed', async (t) => {
-  const { home, clients, state } = computer(t);
+test('opencode reads two files: the one with our entry is changed', async () => {
+  const { home, clients, state } = computer();
   const file = (name: string) => path.join(home, '.config/opencode', name);
-  fs.mkdirSync(path.dirname(file('x')));
+  fs.mkdirSync(path.dirname(file('x')), { recursive: true });
   fs.writeFileSync(file('opencode.json'), JSON.stringify({ mcp: { 'wp-assistant': { type: 'local', command: STDIO } } }));
   fs.writeFileSync(file('opencode.jsonc'), '{ "theme": "x" } // mine\n');
   assert.equal(state('opencode').state, 'connected');
@@ -247,8 +247,8 @@ test('opencode reads two files: the one with our entry is changed', async (t) =>
   assert.match(fs.readFileSync(file('opencode.jsonc'), 'utf8'), /"wp-assistant"[^]*\/\/ mine\n$/);
 });
 
-test('an entry to copy by hand, for every agent', (t) => {
-  const { clients } = computer(t);
+test('an entry to copy by hand, for every agent', () => {
+  const { clients } = computer();
   assert.match(clients.example('codex'), /^\[mcp_servers\.wp-assistant\]\ncommand = "\/opt\/WP Assistent\/wp-assistant-app"\n/);
   assert.deepEqual(JSON.parse(clients.example('claude-desktop')), { mcpServers: { 'wp-assistant': { command: STDIO[0], args: ['mcp-stdio'] } } });
   const elsewhere = new Clients({ stdio: STDIO, home: '/x', env: { XDG_DATA_HOME: '/data' }, platform: 'linux', system: [] });
@@ -256,8 +256,8 @@ test('an entry to copy by hand, for every agent', (t) => {
   assert.throws(() => clients.example('nobody'), /Möglich sind: claude-desktop, /);
 });
 
-test('programs that are not there or fail are explained', async (t) => {
-  const { home, bin, started, clients, state } = computer(t);
+test('programs that are not there or fail are explained', async () => {
+  const { home, bin, started, clients, state } = computer();
   writeProgram(bin, 'console.error("kaputt"); process.exit(1);');
   await assert.rejects(clients.connect('claude-code'), /kaputt/);
   fs.rmSync(started);
@@ -269,12 +269,12 @@ test('programs that are not there or fail are explained', async (t) => {
   await assert.rejects(clients.connect('claude-desktop'), /nicht gefunden/);
 });
 
-test('Claude Code gets a path with special characters unchanged', async (t) => {
-  const { home, state, calls } = computer(t);
+test('Claude Code gets a path with special characters unchanged', async () => {
+  const { home, state, calls } = computer();
   const command = path.join(home, "100% & (Büro) ^%PATH%; Eva's", 'wp-assistant.exe');
   const clients = new Clients({ stdio: [command, 'mcp-stdio'], home, env: process.env, platform, system: [] });
   // Before PATH: a claude that is installed here must not be found.
-  const only = new Clients({ stdio: clients.command, home, env: { PATH: '', ...(WINDOWS ? { SystemRoot: process.env.SystemRoot, ComSpec: process.env.ComSpec } : {}) }, platform, system: [] });
+  const only = new Clients({ stdio: clients.command, home, env: { PATH: '' }, platform, system: [] });
   await only.connect('claude-code');
   assert.equal(calls()[0]!.at(-2), command);
   assert.equal(state('claude-code').state, 'outdated', 'for the program in another place');
@@ -286,8 +286,8 @@ test('Windows: arguments for the scripts of npm', () => {
   assert.throws(() => cmdQuote('a"b'), /nicht als Argument/);
 });
 
-test('Windows: Claude Desktop is connected where it reads, and never gets a folder that it did not make', async (t) => {
-  const home = tempDir(t);
+test('Windows: Claude Desktop is connected where it reads, and never gets a folder that it did not make', async () => {
+  const home = tempDir();
   const at = (...parts: string[]) => path.join(home, 'AppData', ...parts);
   const clients = new Clients({ stdio: STDIO, home, env: {}, platform: 'win32', system: [] });
   const status = () => clients.status().find((c) => c.id === 'claude-desktop')!;

@@ -36,8 +36,8 @@ test('names are safe', () => {
   assert.equal(safeName(`${'a'.repeat(300)}.png`, 'png').length, 84);
 });
 
-test('only files in approved folders can be opened', async (t) => {
-  const root = tempDir(t);
+test('only files in approved folders can be opened', async () => {
+  const root = tempDir();
   const folder = path.join(root, 'Bilder');
   fs.mkdirSync(path.join(folder, 'Urlaub'), { recursive: true });
   fs.mkdirSync(path.join(folder, '.versteckt'));
@@ -68,15 +68,15 @@ test('only files in approved folders can be opened', async (t) => {
   assert.deepEqual(await names('über'), ['Über uns.png']);
 });
 
-test('whole home folders and hidden folders cannot be approved', (t) => {
-  const home = tempDir(t);
+test('whole home folders and hidden folders cannot be approved', () => {
+  const home = tempDir();
   for (const d of ['Bilder', '.ssh', '.config/x']) fs.mkdirSync(path.join(home, d), { recursive: true });
   assert.equal(approvableFolder('~/Bilder', home), path.join(home, 'Bilder'));
   for (const no of [path.parse(home).root, home, path.dirname(home), path.join(home, '.ssh'), path.join(home, '.config/x'), path.join(home, 'fehlt')]) assert.throws(() => approvableFolder(no, home), Error, no);
 });
 
-test('folders in which programs keep their data cannot be approved, what a cloud puts there can', (t) => {
-  const home = tempDir(t);
+test('folders in which programs keep their data cannot be approved, what a cloud puts there can', () => {
+  const home = tempDir();
   const folder = (platform: NodeJS.Platform, name: string) => {
     fs.mkdirSync(path.join(home, name), { recursive: true });
     return () => approvableFolder(path.join(home, name), home, platform);
@@ -87,8 +87,8 @@ test('folders in which programs keep their data cannot be approved, what a cloud
   assert.doesNotThrow(folder('linux', 'Library/x'));
 });
 
-test('capital letters matter only where the system tells them apart', async (t) => {
-  const folder = path.join(tempDir(t), 'Bilder');
+test('capital letters matter only where the system tells them apart', async () => {
+  const folder = path.join(tempDir(), 'Bilder');
   fs.mkdirSync(folder);
   fs.writeFileSync(path.join(folder, 'Team.png'), PNG);
   const opened = openLocal([folder], path.join(folder.toUpperCase(), 'TEAM.PNG'));
@@ -115,7 +115,7 @@ test('addresses in the own network are blocked', () => {
 });
 
 async function server(t: TestContext): Promise<string> {
-  const dir = tempDir(t);
+  const dir = tempDir();
   execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-keyout', `${dir}/k`, '-out', `${dir}/c`], { stdio: 'ignore' });
   const s = https.createServer({ key: fs.readFileSync(`${dir}/k`), cert: fs.readFileSync(`${dir}/c`) }, (req, res) => {
     const to = (location: string) => res.writeHead(302, { location }).end();
@@ -142,7 +142,7 @@ async function server(t: TestContext): Promise<string> {
 
 test('downloads only from public https addresses, also after a redirect', async (t) => {
   const base = await server(t);
-  const temp = tempDir(t);
+  const temp = tempDir();
   const local = { isBlocked: (a: string) => a !== '127.0.0.1' && isBlockedAddress(a), tls: { rejectUnauthorized: false }, maxBytes: 2000 };
 
   const media = await openRemote(`${base}/weiter?token=x`, temp, undefined, local);
@@ -160,7 +160,7 @@ test('downloads only from public https addresses, also after a redirect', async 
 });
 
 test('macOS: a folder that the system refuses does not hide the others', async (t) => {
-  const [allowed, refused] = [tempDir(t), tempDir(t)];
+  const [allowed, refused] = [tempDir(), tempDir()];
   fs.writeFileSync(path.join(allowed, 'team.jpg'), 'x');
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
   Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });

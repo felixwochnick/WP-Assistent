@@ -9,8 +9,8 @@ import { tempDir } from './helpers.js';
 const uid = process.getuid?.() ?? 0;
 const sshAgent = () => assert.fail('not asked');
 
-test('started by Claude Desktop, the program finds what a terminal has', (t) => {
-  const runtimeRoot = tempDir(t);
+test('started by Claude Desktop, the program finds what a terminal has', () => {
+  const runtimeRoot = tempDir();
   const runtime = path.join(runtimeRoot, String(uid));
   fs.mkdirSync(runtime);
   fs.writeFileSync(path.join(runtime, 'bus'), '');
@@ -19,14 +19,14 @@ test('started by Claude Desktop, the program finds what a terminal has', (t) => 
   const env: NodeJS.ProcessEnv = { HOME: '/home/eva', PATH: '/usr/bin' };
   completeEnvironment(env, session);
   assert.deepEqual(env, {
-    HOME: '/home/eva', PATH: '/usr/bin', XDG_RUNTIME_DIR: runtime, DBUS_SESSION_BUS_ADDRESS: `unix:path=${runtime}/bus`, SSH_AUTH_SOCK: '/run/agent', WAYLAND_DISPLAY: 'wayland-0',
+    HOME: '/home/eva', PATH: '/usr/bin', XDG_RUNTIME_DIR: runtime, DBUS_SESSION_BUS_ADDRESS: `unix:path=${path.join(runtime, 'bus')}`, SSH_AUTH_SOCK: '/run/agent', WAYLAND_DISPLAY: 'wayland-0',
   });
   // the same folder as in a terminal: otherwise there are two services, and locks do not hold
   assert.equal(resolvePaths(env, '/home/eva', 'linux').runtime, resolvePaths({ XDG_RUNTIME_DIR: runtime }, '/home/eva', 'linux').runtime);
 });
 
-test('nothing that is set is changed, and nothing is needed', (t) => {
-  const runtimeRoot = tempDir(t);
+test('nothing that is set is changed, and nothing is needed', () => {
+  const runtimeRoot = tempDir();
   const full = { XDG_RUNTIME_DIR: '/r', DBUS_SESSION_BUS_ADDRESS: 'x', SSH_AUTH_SOCK: 'y' };
   const env = { ...full };
   const session: Session = { platform: 'linux', uid, runtimeRoot, variables: () => assert.fail('not asked'), sshAgent };

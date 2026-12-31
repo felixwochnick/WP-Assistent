@@ -23,16 +23,16 @@ const server = (...output: string[]) =>
     },
   }) as unknown as WordPress;
 
-test('backups of the same second keep their order, and the oldest ones go first', async (t) => {
-  const dir = tempDir(t);
+test('backups of the same second keep their order, and the oldest ones go first', async () => {
+  const dir = tempDir();
   const backups = new Backups(dir, server(DUMP), () => 5);
   const made: string[] = [];
   for (let i = 0; i < 12; i++) made.push((await backups.create(site)).id);
   assert.deepEqual(backups.list(site.id).map((b) => b.id), made.reverse().slice(0, 5));
 });
 
-test('warnings of PHP before the dump are cut off, anything else is no backup', async (t) => {
-  const dir = tempDir(t);
+test('warnings of PHP before the dump are cut off, anything else is no backup', async () => {
+  const dir = tempDir();
   const warning = '\nWarning: Constant DB_CHARSET already defined in /var/www/html/wp-config.php on line 90\n';
   const saved = async (...output: string[]) => {
     const backups = new Backups(dir, server(...output), () => 5);
@@ -47,12 +47,12 @@ test('warnings of PHP before the dump are cut off, anything else is no backup', 
   await assert.rejects(saved(DUMP, warning), /unvollständig/);
 });
 
-test('when putting back fails, the message leads to the state before', async (t) => {
+test('when putting back fails, the message leads to the state before', async () => {
   const working = server(DUMP);
   const lost = () => { throw new SshError('lost', 'Die Verbindung ist abgebrochen.'); };
   for (const fail of [() => ({ code: 1, stdout: Buffer.alloc(0), stderr: 'Die Verbindung ist abgebrochen', truncated: false, timedOut: false }), lost]) {
     const wordpress = { wp: async (s: Site, args: string[], opts: never) => (args[1] === 'import' ? fail() : working.wp(s, args, opts)) } as unknown as WordPress;
-    const backups = new Backups(tempDir(t), wordpress, () => 5);
+    const backups = new Backups(tempDir(), wordpress, () => 5);
     const { id } = await backups.create(site);
     await assert.rejects(backups.restore(site, id), (err: Error) => {
       const [before] = backups.list(site.id);
@@ -64,12 +64,12 @@ test('when putting back fails, the message leads to the state before', async (t)
   }
 });
 
-test('when the server prints why it cannot save, the message says it', async (t) => {
+test('when the server prints why it cannot save, the message says it', async () => {
   const broken = {
     wp: async (_s: Site, _a: string[], opts: { sink: NodeJS.WritableStream }) => {
       opts.sink.end('\nParse error: syntax error in /srv/www/wp-config.php on line 3\n');
       return { code: 255, stdout: Buffer.alloc(0), stderr: '', truncated: false, timedOut: false };
     },
   } as unknown as WordPress;
-  await assert.rejects(new Backups(tempDir(t), broken, () => 5).create(site), /„Shop“ ist fehlgeschlagen: Parse error: syntax error in \/srv\/www\/wp-config\.php on line 3$/);
+  await assert.rejects(new Backups(tempDir(), broken, () => 5).create(site), /„Shop“ ist fehlgeschlagen: Parse error: syntax error in \/srv\/www\/wp-config\.php on line 3$/);
 });

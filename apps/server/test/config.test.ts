@@ -23,8 +23,8 @@ test('values that ssh or docker would read as options are refused', () => {
   for (const b of bad) assert.throws(() => newSite(b as never), Error, JSON.stringify(b));
 });
 
-test('saves and reads back, readable only by the user', (t) => {
-  const file = path.join(tempDir(t), 'sites.json');
+test('saves and reads back, readable only by the user', () => {
+  const file = path.join(tempDir(), 'sites.json');
   const store = new ConfigStore(file);
   assert.deepEqual(store.read(), { version: 1, sites: [], mediaFolders: [], keepBackups: 10 });
   store.update((c) => c.sites.push(newSite(input)));
@@ -35,8 +35,8 @@ test('saves and reads back, readable only by the user', (t) => {
   assert.equal(store.read().sites.length, 1);
 });
 
-test('a broken file is reported and never overwritten', (t) => {
-  const file = path.join(tempDir(t), 'sites.json');
+test('a broken file is reported and never overwritten', () => {
+  const file = path.join(tempDir(), 'sites.json');
   fs.writeFileSync(file, '{ broken');
   const store = new ConfigStore(file);
   assert.throws(() => store.read(), /sites\.json/);

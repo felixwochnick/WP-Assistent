@@ -17,7 +17,7 @@ import { tempDir, WINDOWS } from './helpers.js';
 const SECRET = 'x'.repeat(48);
 const shop = newSite({ id: 'shop', name: 'Shop', kind: 'test', ssh: { host: 'shop.invalid', auth: 'password' }, wp: { path: '/x', command: ['wp'] } });
 
-async function startApp(t: TestContext, home = tempDir(t)) {
+async function startApp(t: TestContext, home = tempDir()) {
   const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
   const assistant = new Assistant({ paths, askpass: ['false'] });
   const passwords = new Map<string, string>();
@@ -61,7 +61,7 @@ test('the secret does not reach other programs', () => {
 });
 
 test('Claude was started first: the window works, and takes the service over afterwards', async (t) => {
-  const home = tempDir(t);
+  const home = tempDir();
   const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
   const background = await startService(paths, new Assistant({ paths, askpass: ['false'] }));
   t.after(() => background.stop());
@@ -74,7 +74,7 @@ test('Claude was started first: the window works, and takes the service over aft
 });
 
 test('a background service of an older version makes room at once', async (t) => {
-  const home = tempDir(t);
+  const home = tempDir();
   const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
   const old = await startService(paths, new Assistant({ paths, askpass: ['false'] }));
   const file = path.join(paths.runtime, 'service.json');
@@ -86,7 +86,7 @@ test('a background service of an older version makes room at once', async (t) =>
 });
 
 test('a background service that nobody uses ends, also while the window looks after it', async (t) => {
-  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) }));
+  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir() }));
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.now() });
   const service = await startService(paths, new Assistant({ paths, askpass: ['false'] }), { idleMinutes: 10 });
   t.after(() => service.stop());
@@ -98,7 +98,7 @@ test('a background service that nobody uses ends, also while the window looks af
 });
 
 test('an autostart entry that cannot be read does not keep the app from starting', { skip: process.platform !== 'linux' && 'its place comes from XDG_CONFIG_HOME' }, async (t) => {
-  const config = tempDir(t);
+  const config = tempDir();
   fs.mkdirSync(path.join(config, 'autostart/wp-assistant.desktop'), { recursive: true });
   const before = { ...process.env };
   Object.assign(process.env, { XDG_CONFIG_HOME: config, WP_ASSISTANT_APP: '/opt/app' });
@@ -168,13 +168,13 @@ test('sites, folders and settings through the window', async (t) => {
 
   const homeFolder = WINDOWS ? 'USERPROFILE' : 'HOME';
   const before = process.env[homeFolder];
-  process.env[homeFolder] = tempDir(t);
+  process.env[homeFolder] = tempDir();
   t.after(() => (process.env[homeFolder] = before));
   const folder = path.join(os.homedir(), '.cache');
   fs.mkdirSync(folder);
   assert.match((await ask('folder-add', { folder: os.homedir() }) as { error: string }).error, /einzelnen Ordner/);
   assert.match((await ask('folder-add', { folder }) as { error: string }).error, /Versteckte Ordner/);
-  const media = tempDir(t);
+  const media = tempDir();
   fs.writeFileSync(path.join(media, 'a.png'), 'x');
   await value('folder-add', { folder: media });
   await value('folder-add', { folder: media });

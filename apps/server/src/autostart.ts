@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { UserError } from './errors.js';
 import { writeFileAtomic } from './paths.js';
-import { run } from './process.js';
+import { run, windowsProgram } from './process.js';
 
 /** What can be done with the entry of one system. */
 interface Entry {
@@ -158,7 +158,7 @@ export class RegistryEntry implements Entry {
 }
 
 async function runReg(args: readonly string[]): Promise<string | null> {
-  const r = await run(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'), args, { timeoutMs: 10_000 });
+  const r = await run(windowsProgram('reg.exe'), args, { timeoutMs: 10_000 });
   return r.code === 0 ? r.stdout.toString('latin1') : null;
 }
 

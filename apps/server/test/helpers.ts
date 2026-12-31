@@ -1,18 +1,22 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { TestContext } from 'node:test';
+import { after } from 'node:test';
 
 export const WINDOWS = process.platform === 'win32';
 
 /** Windows needs a moment until a program that has ended lets go of its files. */
 export const removeDir = (dir: string): void => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
 
-/** A folder that is gone after the test. In Windows TEMP has to be a folder outside of AppData, which cannot be approved. */
-export function tempDir(t: TestContext): string {
+const folders: string[] = [];
+// Not after each test: its hooks run in the order they were made, so what uses the folder would still run, and Windows does not delete it then.
+after(() => folders.forEach(removeDir));
+
+/** A folder that is gone after the tests of the file. In Windows TEMP has to be a folder outside of AppData, which cannot be approved. */
+export function tempDir(): string {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'wpa-test-')));
-  t.after(() => removeDir(dir));
+  folders.push(dir);
   return dir;
 }
 

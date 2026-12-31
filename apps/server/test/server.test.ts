@@ -19,7 +19,7 @@ import { permissions, plainEnv, tempDir } from './helpers.js';
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
 async function start(t: TestContext) {
-  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) }));
+  const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir() }));
   const assistant = new Assistant({ paths, askpass: ['false'] });
   const service = await startService(paths, assistant);
   t.after(() => service.stop());
@@ -56,8 +56,8 @@ test('one service per user; its address is private and gone afterwards', async (
   await again.stop();
 });
 
-test('a lock holds between programs and ends with them, however they end', async (t) => {
-  const file = path.join(tempDir(t), 'x.lock');
+test('a lock holds between programs and ends with them, however they end', async () => {
+  const file = path.join(tempDir(), 'x.lock');
   const lock = new URL('../src/lock.js', import.meta.url).href;
   const holder = spawn(process.execPath, ['--input-type=module', '-e', `import { tryLock } from '${lock}'; globalThis.release = tryLock(${JSON.stringify(file)}); console.log(!!globalThis.release); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
   const ended = once(holder, 'exit');
@@ -121,7 +121,7 @@ test('the tools: five of them, reading and changing kept apart', async (t) => {
 });
 
 test('the log names the agent that asked, as it introduced itself to mcp-stdio', async (t) => {
-  const home = tempDir(t);
+  const home = tempDir();
   const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
   const assistant = new Assistant({ paths, askpass: ['false'] });
   const service = await startService(paths, assistant);
@@ -137,7 +137,7 @@ test('the log names the agent that asked, as it introduced itself to mcp-stdio',
 });
 
 test('several agents behind one mcp-stdio do not get mixed up in the log', async (t) => {
-  const home = tempDir(t);
+  const home = tempDir();
   const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: home }));
   const assistant = new Assistant({ paths, askpass: ['false'] });
   const service = await startService(paths, assistant);

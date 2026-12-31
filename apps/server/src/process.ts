@@ -1,5 +1,6 @@
 /** Runs a local program without a shell, with a time limit and a limit for its output. */
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 
 export interface RunOptions {
@@ -25,6 +26,12 @@ export interface RunResult {
 }
 
 const MAX_STDERR = 64 * 1024;
+
+/**
+ * A program of Windows, always with its folder: Windows would look for a mere name in the current folder first, which can be a
+ * project of somebody else.
+ */
+export const windowsProgram = (...name: string[]): string => path.win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', ...name);
 
 export function run(file: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
   const maxBytes = opts.maxBytes ?? 8 * 1024 * 1024;
