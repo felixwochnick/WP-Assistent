@@ -58,7 +58,7 @@ try {
   files.push(...fs.readdirSync(desktop).filter((f) => f.endsWith('.e2e.mjs') && chosen(f)).map((f) => path.join(desktop, f)));
   const alone = (f) => path.basename(f).startsWith('alone-');
   const groups = [files.filter((f) => !alone(f)), files.filter(alone)].filter((g) => g.length);
-  const tests = (g) => ['--test', '--test-timeout=120000', ...(g.every(alone) ? ['--test-concurrency=1'] : []), ...g];
+  const tests = (g) => ['--test', '--test-timeout=120000', '--test-force-exit', ...(g.every(alone) ? ['--test-concurrency=1'] : []), ...g];
   const codes = groups.map((g) => (LINUX ? inSession : directly)(tests(g)));
   status = codes.length && codes.every((c) => c === 0) ? 0 : 1;
 } finally {

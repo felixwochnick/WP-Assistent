@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { TestContext } from 'node:test';
-import { pathToFileURL } from 'node:url';
 
 export const WINDOWS = process.platform === 'win32';
 
@@ -41,6 +40,14 @@ export function plainEnv(home: string): Record<string, string> {
 /** In Windows a terminal needs a module that is not part of this project: node-pty, its folder in WPA_PTY. */
 export const noTerminal = WINDOWS && !process.env.WPA_PTY ? 'WPA_PTY is not set' : false;
 
+/** The terminal of Windows. A process of its own, because node-pty keeps a thread that would keep the tests from ending. */
+const PTY = `
+  const [module, file, ...args] = process.argv.slice(1);
+  const pty = require(module).spawn(file, args, { cols: 2000, rows: 50 });
+  pty.onData((text) => process.send({ text }));
+  pty.onExit(({ exitCode }) => setTimeout(() => process.send({ exitCode }, () => process.exit()), 100));
+  process.on('message', (typed) => pty.write(typed + '\\r'));`;
+
 /** Runs a program in a terminal. `answer` sees what came since the last answer and says what the person types now. */
 export async function inTerminal(command: readonly string[], env: NodeJS.ProcessEnv, answer: (text: string) => string | undefined): Promise<{ code: number | null; out: string }> {
   let out = '';
@@ -54,12 +61,14 @@ export async function inTerminal(command: readonly string[], env: NodeJS.Process
   };
   const [file, ...args] = command;
   if (WINDOWS) {
-    interface Pty { onData(on: (text: string) => void): void; onExit(on: (e: { exitCode: number }) => void): void; write(text: string): void }
-    const module = (await import(pathToFileURL(path.join(process.env.WPA_PTY!, 'lib/index.js')).href)) as { default: { spawn(file: string, args: string[], opts: object): Pty } };
     return new Promise((resolve) => {
-      const pty = module.default.spawn(file!, args, { env, cols: 2000, rows: 50 });
-      pty.onData((text) => read(text, (t) => pty.write(`${t}\r`)));
-      pty.onExit(({ exitCode }) => setTimeout(() => resolve({ code: exitCode, out }), 100));
+      const pty = spawn(process.execPath, ['-e', PTY, process.env.WPA_PTY!, file!, ...args], { env, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+      let code: number | null = null;
+      pty.on('message', (m: { text?: string; exitCode?: number }) => {
+        if (m.text !== undefined) read(m.text, (t) => pty.send(t));
+        else code = m.exitCode!;
+      });
+      pty.on('close', () => resolve({ code, out }));
     });
   }
   // `script` gets its input from `cat`: a pipe of Node is a socket (in macOS a FIFO as well), and the `script` of macOS refuses that.

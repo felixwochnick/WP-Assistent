@@ -108,7 +108,7 @@ async function mac() {
   const mysql = path.join(state, 'mysql');
   for (const dir of [bin, mysql]) fs.mkdirSync(dir);
   await Promise.all([
-    download(PROGRAMS.mysql[process.arch], `${mysql}.tar.gz`).then((f) => execFileSync('tar', ['-xzf', f, '-C', mysql, '--strip-components', '1', '*/bin/mysql', '*/bin/mysqld', '*/bin/mysqldump', '*/lib', '*/share'])),
+    download(PROGRAMS.mysql[process.arch], `${mysql}.tar.gz`).then((f) => execFileSync('tar', ['-xzf', f, '-C', mysql, '--strip-components', '1', '*/bin/mysql', '*/bin/mysqld', '*/bin/mysqldump', '*/bin/*.dylib', '*/lib', '*/share'])),
     download(PROGRAMS.php[process.arch], path.join(state, 'php.tar.gz')).then((f) => execFileSync('tar', ['-xzf', f, '-C', bin])),
     download(PROGRAMS.wp, path.join(bin, 'wp')).then((f) => fs.chmodSync(f, 0o755)),
   ]);

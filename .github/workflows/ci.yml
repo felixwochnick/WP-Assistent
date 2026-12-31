@@ -231,7 +231,16 @@ jobs:
         timeout-minutes: 15
       - name: Use the installed app
         if: ${{ !cancelled() && steps.wordpress.outcome == 'success' }}
+        timeout-minutes: 10
         run: node dev/wordpress/e2e.mjs packaged
+      - name: What is still running
+        if: failure()
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -NoProfile -Command "Get-CimInstance Win32_Process | Where-Object Name -Match 'wp-assistant|node|ssh|setup|uninst|Un_' | Format-List ProcessId, ParentProcessId, CreationDate, CommandLine"
+          else
+            ps -axo pid,ppid,etime,command | grep -E 'wp-assistant|node|ssh' | grep -v grep || true
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'screenshots-${{ matrix.name }}', path: shots, retention-days: 7 }
