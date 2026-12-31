@@ -12,7 +12,10 @@ export interface Paths {
   runtime: string;
 }
 
-/** WP_ASSISTANT_HOME puts everything into one folder (tests, portable use). */
+/**
+ * WP_ASSISTANT_HOME puts everything into one folder (tests). In Windows that has to be a folder which only the person can read, as
+ * their own home is: the rights that this program gives its files mean nothing there.
+ */
 export function resolvePaths(env: NodeJS.ProcessEnv = process.env, home = os.homedir(), platform = process.platform): Paths {
   if (env.WP_ASSISTANT_HOME) {
     const root = path.resolve(env.WP_ASSISTANT_HOME);
