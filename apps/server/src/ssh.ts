@@ -3,7 +3,8 @@
  *
  * - Unknown or changed servers are never accepted: the person confirms the fingerprint once (scanHostKey, trust).
  * - Logins with a password get it from the keyring through the helper program (askpass.ts), once per connection.
- * - The connection stays open for a minute after a command, so a series of commands needs one login.
+ * - The connection stays open for a minute after a command, so a series of commands needs one login. The ssh of Windows
+ *   cannot do that: there every command logs in for itself.
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -43,8 +44,31 @@ export interface SshOptions {
   askpass: readonly string[];
 }
 
-/** Longest path of a Unix socket on macOS (Linux: 108). */
-const MAX_SOCKET_PATH = 104;
+const WINDOWS = process.platform === 'win32';
+
+/** Longest path of a Unix socket on macOS (Linux: 108). While ssh creates the socket, it appends up to 18 characters. */
+const MAX_SOCKET_PATH = 104 - 18;
+
+/** The ssh of Windows itself: one that came with Git knows neither its agent nor its paths. */
+function program(name: 'ssh' | 'ssh-keygen'): string {
+  const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH', `${name}.exe`);
+  return WINDOWS && fs.existsSync(file) ? file : name;
+}
+
+async function tool(name: 'ssh' | 'ssh-keygen', args: readonly string[], opts: RunOptions): Promise<RunResult> {
+  try {
+    return await run(program(name), args, opts);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    throw new UserError(`Auf diesem Rechner fehlt das Programm „${name}“.${WINDOWS ? ' Du findest es in den Einstellungen von Windows unter „Optionale Features“ als „OpenSSH-Client“.' : ''}`);
+  }
+}
+
+/** A path in an option of ssh, which reads a backslash as the beginning of a special character. */
+const inOption = (file: string) => `"${WINDOWS ? file.replaceAll('\\', '/') : file}"`;
+
+/** The exit code of an ssh that the helper has stopped (main.ts): in Unix there is none. */
+const STOPPED = WINDOWS ? 1 : null;
 
 export class Ssh {
   constructor(private readonly opts: SshOptions) {}
@@ -53,17 +77,25 @@ export class Ssh {
     return path.join(this.opts.paths.config, 'known_hosts');
   }
 
+  /** Where the shared connection of a login is found; null: every command logs in for itself. */
+  private socket({ ssh }: Login): string | null {
+    const { runtime } = this.opts.paths;
+    if (WINDOWS || runtime.includes('%')) return null;
+    const fits = (name: string, length = name.length) => Buffer.byteLength(path.join(runtime, name)) - name.length + length <= MAX_SOCKET_PATH;
+    if (fits('%C', 40)) return path.join(runtime, '%C'); // ssh's own name for the server, port and user
+    const short = crypto.createHash('sha256').update(JSON.stringify([ssh.host, ssh.port, ssh.user, ssh.auth, ssh.identityFile])).digest('hex').slice(0, 12);
+    return fits(short) ? path.join(runtime, short) : null; // on macOS the folder has a long name
+  }
+
   /** ssh's own options (exported for the tests). */
   options(login: Login): string[] {
     const { ssh } = login;
     const o = (name: string, value: string | number) => ['-o', `${name}=${value}`];
-    // "%C" becomes 40 characters, ssh appends up to 18 while it creates the socket.
-    const socket = path.join(this.opts.paths.runtime, '%C');
-    const share = !this.opts.paths.runtime.includes('%') && Buffer.byteLength(socket) - 2 + 40 + 18 <= MAX_SOCKET_PATH;
+    const socket = this.socket(login);
     return [
       '-T',
       ...o('StrictHostKeyChecking', 'yes'),
-      ...o('UserKnownHostsFile', `"${this.knownHosts}" ~/.ssh/known_hosts`),
+      ...o('UserKnownHostsFile', `${inOption(this.knownHosts)} ~/.ssh/known_hosts`),
       ...o('UpdateHostKeys', 'no'),
       ...o('ConnectTimeout', 15),
       ...o('ServerAliveInterval', 15),
@@ -77,7 +109,7 @@ export class Ssh {
       ...o('PermitLocalCommand', 'no'),
       ...o('RemoteCommand', 'none'),
       ...o('RequestTTY', 'no'),
-      ...(share ? [...o('ControlMaster', 'auto'), ...o('ControlPersist', 60), ...o('ControlPath', `"${socket}"`)] : o('ControlMaster', 'no')),
+      ...(socket ? [...o('ControlMaster', 'auto'), ...o('ControlPersist', 60), ...o('ControlPath', `"${socket}"`)] : [...o('ControlMaster', 'no'), ...o('ControlPath', 'none')]),
       ...(ssh.auth === 'password'
         ? [
             ...o('BatchMode', 'no'),
@@ -101,7 +133,7 @@ export class Ssh {
 
   /** User and server as ssh sees them after reading ~/.ssh/config. */
   private async resolve(login: Login): Promise<{ user: string; host: string }> {
-    const r = await run('ssh', ['-G', ...this.destinationOptions(login), '--', login.ssh.host], { timeoutMs: 10_000 });
+    const r = await tool('ssh', ['-G', ...this.destinationOptions(login), '--', login.ssh.host], { timeoutMs: 10_000 });
     const text = r.stdout.toString('utf8');
     const user = /^user (.+)$/m.exec(text)?.[1];
     const host = /^hostname (.+)$/m.exec(text)?.[1];
@@ -109,8 +141,17 @@ export class Ssh {
     return { user, host };
   }
 
-  /** ssh starts the helper without arguments of its own, so a small script holds the command. */
-  private askpassScript(): string {
+  /**
+   * ssh starts the helper with the question as its only argument, so a small script holds the rest of the command. Not in
+   * Windows: the question can come from the server, and a script there would run parts of it as commands. The program itself
+   * recognises by its environment that ssh has started it.
+   */
+  private askpassProgram(): string {
+    if (WINDOWS) {
+      const [program, ...rest] = this.opts.askpass;
+      if (rest.length > 1) throw new UserError('Die Anmeldung mit Passwort geht unter Windows nur mit dem fertig gebauten Programm.');
+      return program!;
+    }
     const file = path.join(this.opts.paths.data, 'askpass.sh');
     const content = `#!/bin/sh\nexec ${quote(this.opts.askpass)} "$1"\n`;
     let old = '';
@@ -133,7 +174,7 @@ export class Ssh {
     if (login.ssh.auth !== 'password') return { ...env, SSH_ASKPASS_REQUIRE: 'never' };
     const target: AskpassTarget = { site: login.id, ...(await this.resolve(login)), ticket };
     fs.writeFileSync(ticket, '', { mode: 0o600 });
-    return { ...env, SSH_ASKPASS: this.askpassScript(), SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENV]: JSON.stringify(target) };
+    return { ...env, SSH_ASKPASS: this.askpassProgram(), SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENV]: JSON.stringify(target) };
   }
 
   /** Runs one command on the server. Problems of the connection are thrown, everything else is in the result. */
@@ -142,7 +183,7 @@ export class Ssh {
     const ticket = path.join(this.opts.paths.runtime, `ticket-${crypto.randomBytes(6).toString('hex')}`);
     let r: RunResult;
     try {
-      r = await run('ssh', [...this.options(login), '--', login.ssh.host, line], { ...opts, env: await this.environment(login, ticket) });
+      r = await tool('ssh', [...this.options(login), '--', login.ssh.host, line], { ...opts, env: await this.environment(login, ticket) });
     } finally {
       fs.rmSync(ticket, { force: true });
     }
@@ -152,7 +193,7 @@ export class Ssh {
       // connection there may be none, but then the shared connection is gone, too.
       const silent = !r.stderr.trim() && !r.stdout.length;
       problem = problemIn(r.stderr) ?? (silent && !(await this.connected(login)) ? 'lost' : null);
-    } else if (r.code === null && !r.timedOut && /^wp-assistant: /m.test(r.stderr)) {
+    } else if (r.code === STOPPED && login.ssh.auth === 'password' && !r.timedOut && /^wp-assistant: /m.test(r.stderr)) {
       problem = 'login'; // the helper had no answer (any more) and stopped ssh
     }
     if (problem) throw new SshError(problem, explain(problem, login, r.stderr));
@@ -165,10 +206,10 @@ export class Ssh {
     try {
       const file = path.join(dir, 'known_hosts');
       const o = (name: string, value: string) => ['-o', `${name}=${value}`];
-      const r = await run(
+      const r = await tool(
         'ssh',
         [
-          '-T', ...o('StrictHostKeyChecking', 'accept-new'), ...o('UserKnownHostsFile', file), ...o('GlobalKnownHostsFile', '/dev/null'),
+          '-T', ...o('StrictHostKeyChecking', 'accept-new'), ...o('UserKnownHostsFile', inOption(file)), ...o('GlobalKnownHostsFile', '/dev/null'),
           ...o('HashKnownHosts', 'no'), ...o('UpdateHostKeys', 'no'), ...o('PreferredAuthentications', 'none'), ...o('BatchMode', 'yes'),
           ...o('ControlMaster', 'no'), ...o('ControlPath', 'none'), ...o('ConnectTimeout', '15'), ...o('ClearAllForwardings', 'yes'),
           ...o('ForwardAgent', 'no'), ...o('PermitLocalCommand', 'no'), ...o('RemoteCommand', 'none'),
@@ -178,7 +219,7 @@ export class Ssh {
       );
       const lines = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
       if (!lines.trim()) throw new SshError('unreachable', explain('unreachable', login, r.stderr));
-      const print = await run('ssh-keygen', ['-lf', file], { timeoutMs: 10_000 });
+      const print = await tool('ssh-keygen', ['-lf', file], { timeoutMs: 10_000 });
       const m = /^\d+ (\S+) .*\((\S+)\)\s*$/m.exec(print.stdout.toString('utf8'));
       if (!m) throw new UserError('Der Fingerabdruck des Servers ist nicht lesbar.');
       return { fingerprint: m[1]!, type: m[2]!, lines };
@@ -189,20 +230,21 @@ export class Ssh {
 
   /** Remembers a key that the person has confirmed; replaces an older one of the same server. */
   async trust(key: HostKey): Promise<void> {
-    const names = new Set(key.lines.split('\n').map((l) => l.split(' ')[0]!).filter(Boolean));
+    const added = key.lines.split(/\r?\n/).filter(Boolean);
+    const names = new Set(added.map((l) => l.split(' ')[0]!));
     let old = '';
     try {
       old = fs.readFileSync(this.knownHosts, 'utf8');
     } catch {
       /* the first server */
     }
-    const kept = old.split('\n').filter((l) => l && !names.has(l.split(' ')[0]!));
-    fs.writeFileSync(this.knownHosts, `${[...kept, ...key.lines.split('\n').filter(Boolean)].join('\n')}\n`, { mode: 0o600 });
+    const kept = old.split(/\r?\n/).filter((l) => l && !names.has(l.split(' ')[0]!));
+    fs.writeFileSync(this.knownHosts, `${[...kept, ...added].join('\n')}\n`, { mode: 0o600 });
   }
 
   /** Is there a connection that the next command would share? */
   private async connected(login: Login): Promise<boolean> {
-    return (await run('ssh', ['-O', 'check', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 })).code === 0;
+    return !!this.socket(login) && (await tool('ssh', ['-O', 'check', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 })).code === 0;
   }
 
   /**
@@ -211,7 +253,8 @@ export class Ssh {
    * also stays as long as a command that hangs on the server, even when nobody waits for that one any more.
    */
   async close(login: Login): Promise<void> {
-    await run('ssh', ['-O', 'stop', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 }).catch(() => {});
+    if (!this.socket(login)) return;
+    await tool('ssh', ['-O', 'stop', ...this.options(login), '--', login.ssh.host], { timeoutMs: 10_000 }).catch(() => {});
   }
 }
 

@@ -76,7 +76,7 @@ export interface Media extends MediaType {
 async function open(file: string, name: string, cleanup?: () => Promise<void>): Promise<Media> {
   let handle: FileHandle | undefined;
   try {
-    handle = await fsp.open(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    handle = await fsp.open(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0)); // Windows has neither
     const stat = await handle.stat();
     if (!stat.isFile()) throw new UserError('This is not a file.', 'Das ist keine Datei.');
     if (stat.size > MAX_MEDIA_BYTES) throw tooLarge(MAX_MEDIA_BYTES);
@@ -107,18 +107,25 @@ async function open(file: string, name: string, cleanup?: () => Promise<void>): 
 const inside = (folder: string, file: string) => file.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep);
 const hidden = (relative: string) => relative.split(path.sep).some((part) => part.startsWith('.'));
 
+/** In these folders of the home folder programs keep their data. What macOS puts there of a cloud belongs to the person. */
+const PROGRAM_DATA: Partial<Record<NodeJS.Platform, RegExp>> = { win32: /^AppData(\\|$)/i, darwin: /^Library(\/(?!(Mobile Documents|CloudStorage)\/)|$)/i };
+
+/** The same path in the way the file system compares it: Windows and macOS do not tell capital letters apart. */
+const alike = (file: string) => (['win32', 'darwin'].includes(process.platform) ? file.normalize('NFC').toLowerCase() : file);
+
 /** Checks a folder that the person wants to approve and returns its real path. */
-export function approvableFolder(input: string, home = os.homedir()): string {
+export function approvableFolder(input: string, home = os.homedir(), platform = process.platform): string {
   let real: string;
   try {
-    real = fs.realpathSync(path.resolve(input.replace(/^~(?=\/|$)/, home)));
+    real = fs.realpathSync.native(path.resolve(input.replace(/^~(?=[\\/]|$)/, home)));
   } catch {
     throw new UserError(`Den Ordner „${input}“ gibt es nicht.`);
   }
   if (!fs.statSync(real).isDirectory()) throw new UserError(`„${input}“ ist kein Ordner.`);
-  const realHome = fs.realpathSync(home);
+  const realHome = fs.realpathSync.native(home);
   if (real === realHome || inside(real, realHome)) throw new UserError('Gib bitte einen einzelnen Ordner frei, nicht den ganzen Benutzerordner oder mehr.');
-  if (inside(realHome, real) && hidden(path.relative(realHome, real))) throw new UserError('Versteckte Ordner enthalten oft Zugangsdaten und lassen sich nicht freigeben.');
+  const inHome = inside(realHome, real) ? path.relative(realHome, real) : '';
+  if (hidden(inHome) || PROGRAM_DATA[platform]?.test(inHome)) throw new UserError('Versteckte Ordner enthalten oft Zugangsdaten und lassen sich nicht freigeben.');
   return real;
 }
 
@@ -127,6 +134,13 @@ export interface MediaFile {
   bytes: number;
   modified: string;
 }
+
+/** macOS asks the person for some folders, e.g. "Downloads", and keeps the answer. */
+const notAllowed = (folder: string) =>
+  new UserError(
+    `macOS does not let WP-Assistent read ${folder}. The user can allow it in the system settings under "Privacy & Security", "Files & Folders".`,
+    `macOS lässt WP-Assistent den Ordner ${folder} nicht lesen. Erlauben kannst du es in den Systemeinstellungen unter „Datenschutz & Sicherheit“, „Dateien & Ordner“.`,
+  );
 
 const MAX_DEPTH = 6;
 const MAX_SEEN = 20_000;
@@ -137,7 +151,10 @@ export async function listMedia(folders: readonly string[], query = '', limit = 
   const files: MediaFile[] = [];
   let seen = 0;
   const walk = async (dir: string, root: string, depth: number): Promise<void> => {
-    const entries = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const entries = await fsp.readdir(dir, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
+      if (dir === root && err.code === 'EPERM' && process.platform === 'darwin') throw notAllowed(dir);
+      return [];
+    });
     for (const e of entries) {
       if (e.name.startsWith('.') || ++seen > MAX_SEEN) continue;
       const file = path.join(dir, e.name);
@@ -163,7 +180,7 @@ export async function openLocal(folders: readonly string[], file: string, name?:
   if (!path.isAbsolute(file) || file.includes('\0')) throw new UserError('Give the complete path of the file, as list_media_files returns it.', 'Der Agent hat keinen vollständigen Pfad angegeben.');
   // The same answer whether the file exists or not: agents must not explore the disk this way.
   const candidate = path.resolve(file);
-  if (!folders.some((f) => inside(f, candidate))) throw refused;
+  if (!folders.some((f) => inside(alike(f), alike(candidate)))) throw refused;
   let real: string;
   try {
     real = await fsp.realpath(candidate);

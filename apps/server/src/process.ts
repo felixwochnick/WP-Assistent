@@ -11,6 +11,8 @@ export interface RunOptions {
   /** Output beyond this is thrown away (the program keeps running: a change must not be cut off in the middle). */
   maxBytes?: number;
   env?: NodeJS.ProcessEnv;
+  /** Windows: the arguments are one line already and are passed on as they are. */
+  verbatim?: boolean;
 }
 
 export interface RunResult {
@@ -27,7 +29,7 @@ const MAX_STDERR = 64 * 1024;
 export function run(file: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
   const maxBytes = opts.maxBytes ?? 8 * 1024 * 1024;
   return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env: opts.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    const child = spawn(file, args, { env: opts.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: opts.verbatim ?? false });
     const out: Buffer[] = [];
     const errors: Buffer[] = [];
     let size = 0;

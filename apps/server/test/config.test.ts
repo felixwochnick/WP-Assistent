@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ConfigStore, newSite, type SiteInput } from '../src/config.js';
-import { tempDir } from './helpers.js';
+import { permissions, tempDir } from './helpers.js';
 
 const input: SiteInput = { id: 'test-1', name: 'Test 1', kind: 'test', ssh: { host: 'example.org', user: 'web', auth: 'key' }, wp: { path: '/var/www/html', command: ['wp'] } };
 
@@ -28,7 +28,7 @@ test('saves and reads back, readable only by the user', (t) => {
   const store = new ConfigStore(file);
   assert.deepEqual(store.read(), { version: 1, sites: [], mediaFolders: [], keepBackups: 10 });
   store.update((c) => c.sites.push(newSite(input)));
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(permissions(file), 0o600);
   assert.equal(new ConfigStore(file).site('test-1').ssh.host, 'example.org');
   assert.throws(() => store.site('nope'), /test-1/);
   assert.throws(() => store.update((c) => c.sites.push(newSite(input))), /test-1/);

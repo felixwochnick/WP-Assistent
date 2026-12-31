@@ -12,7 +12,7 @@ import { newSite } from '../src/config.js';
 import type { Keyring } from '../src/keyring.js';
 import { createFolders, resolvePaths } from '../src/paths.js';
 import { findService, startService } from '../src/service.js';
-import { tempDir } from './helpers.js';
+import { tempDir, WINDOWS } from './helpers.js';
 
 const SECRET = 'x'.repeat(48);
 const shop = newSite({ id: 'shop', name: 'Shop', kind: 'test', ssh: { host: 'shop.invalid', auth: 'password' }, wp: { path: '/x', command: ['wp'] } });
@@ -97,7 +97,7 @@ test('a background service that nobody uses ends, also while the window looks af
   await service.stopped;
 });
 
-test('an autostart entry that cannot be read does not keep the app from starting', async (t) => {
+test('an autostart entry that cannot be read does not keep the app from starting', { skip: process.platform !== 'linux' && 'its place comes from XDG_CONFIG_HOME' }, async (t) => {
   const config = tempDir(t);
   fs.mkdirSync(path.join(config, 'autostart/wp-assistant.desktop'), { recursive: true });
   const before = { ...process.env };
@@ -166,17 +166,21 @@ test('sites, folders and settings through the window', async (t) => {
   assert.equal(passwords.get('shop'), 'geheim');
   assert.ok(!JSON.stringify(await value('state')).includes('geheim'));
 
-  const folder = fs.mkdtempSync(path.join(os.homedir(), '.cache', 'wpa-test-'));
-  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const homeFolder = WINDOWS ? 'USERPROFILE' : 'HOME';
+  const before = process.env[homeFolder];
+  process.env[homeFolder] = tempDir(t);
+  t.after(() => (process.env[homeFolder] = before));
+  const folder = path.join(os.homedir(), '.cache');
+  fs.mkdirSync(folder);
   assert.match((await ask('folder-add', { folder: os.homedir() }) as { error: string }).error, /einzelnen Ordner/);
   assert.match((await ask('folder-add', { folder }) as { error: string }).error, /Versteckte Ordner/);
   const media = tempDir(t);
   fs.writeFileSync(path.join(media, 'a.png'), 'x');
   await value('folder-add', { folder: media });
   await value('folder-add', { folder: media });
-  assert.deepEqual(await value('folders'), [{ folder: media, exists: true, files: 1, more: false, newest: ['a.png'] }]);
+  assert.deepEqual(await value('folders'), [{ folder: media, exists: true, problem: null, files: 1, more: false, newest: ['a.png'] }]);
   fs.rmSync(media, { recursive: true });
-  assert.deepEqual(await value('folders'), [{ folder: media, exists: false, files: 0, more: false, newest: [] }]);
+  assert.deepEqual(await value('folders'), [{ folder: media, exists: false, problem: null, files: 0, more: false, newest: [] }]);
   await value('folder-remove', { folder: media });
   assert.deepEqual(await value('folders'), []);
 

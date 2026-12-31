@@ -8,7 +8,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { approvableFolder, listMedia, mediaType, openLocal, openRemote, safeName } from '../src/media.js';
 import { isBlockedAddress } from '../src/safe-fetch.js';
-import { tempDir } from './helpers.js';
+import { tempDir, WINDOWS } from './helpers.js';
 
 export const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
@@ -46,7 +46,7 @@ test('only files in approved folders can be opened', async (t) => {
   fs.symlinkSync(path.join(root, 'geheim.png'), path.join(folder, 'link.png'));
   fs.symlinkSync(root, path.join(folder, 'ordner'));
   fs.symlinkSync(path.join(folder, '.b.png'), path.join(folder, 'link-versteckt.png'));
-  execFileSync('mkfifo', [path.join(folder, 'pipe.png')]);
+  if (!WINDOWS) execFileSync('mkfifo', [path.join(folder, 'pipe.png')]);
 
   const media = await openLocal([folder], path.join(folder, 'Über uns.png'));
   assert.deepEqual([media.name, media.mime, media.bytes], ['ueber-uns.png', 'image/png', PNG.length]);
@@ -58,12 +58,12 @@ test('only files in approved folders can be opened', async (t) => {
     [path.join(folder, 'link.png'), /approved/], [path.join(folder, 'ordner/geheim.png'), /approved/], [path.join(folder, '.b.png'), /approved/],
     [path.join(folder, '.versteckt/c.png'), /approved/], [path.join(folder, 'link-versteckt.png'), /approved/], [path.join(root, 'gibt-es-nicht.png'), /approved/],
     ['Über uns.png', /complete path/], [path.join(folder, 'fehlt.png'), /does not exist/], [path.join(folder, 'schluessel.png'), /not a supported/],
-    [path.join(folder, 'pipe.png'), /not a file/], [path.join(folder, 'Urlaub'), /not a file/],
+    ...(WINDOWS ? [] : [[path.join(folder, 'pipe.png'), /not a file/] as const]), [path.join(folder, 'Urlaub'), /not a file/],
   ] as const) await assert.rejects(openLocal([folder], file), why, file);
   await assert.rejects(openLocal([], path.join(folder, 'Urlaub/a.png')), /approve/);
 
   const names = async (q?: string) => (await listMedia([folder], q)).files.map((f) => path.relative(folder, f.file)).sort();
-  assert.deepEqual(await names(), ['schluessel.png', 'Urlaub/a.png', 'Über uns.png'].sort());
+  assert.deepEqual(await names(), ['schluessel.png', path.join('Urlaub', 'a.png'), 'Über uns.png'].sort());
   assert.deepEqual(await names('über'), ['Über uns.png']);
 });
 
@@ -71,7 +71,29 @@ test('whole home folders and hidden folders cannot be approved', (t) => {
   const home = tempDir(t);
   for (const d of ['Bilder', '.ssh', '.config/x']) fs.mkdirSync(path.join(home, d), { recursive: true });
   assert.equal(approvableFolder('~/Bilder', home), path.join(home, 'Bilder'));
-  for (const no of ['/', home, path.dirname(home), path.join(home, '.ssh'), path.join(home, '.config/x'), path.join(home, 'fehlt')]) assert.throws(() => approvableFolder(no, home), Error, no);
+  for (const no of [path.parse(home).root, home, path.dirname(home), path.join(home, '.ssh'), path.join(home, '.config/x'), path.join(home, 'fehlt')]) assert.throws(() => approvableFolder(no, home), Error, no);
+});
+
+test('folders in which programs keep their data cannot be approved, what a cloud puts there can', (t) => {
+  const home = tempDir(t);
+  const folder = (platform: NodeJS.Platform, name: string) => {
+    fs.mkdirSync(path.join(home, name), { recursive: true });
+    return () => approvableFolder(path.join(home, name), home, platform);
+  };
+  for (const no of ['Library', 'Library/Application Support/x', 'Library/Mobile Documents']) if (!WINDOWS) assert.throws(folder('darwin', no), /Versteckte Ordner/, no);
+  for (const yes of ['Library/Mobile Documents/com~apple~CloudDocs/Bilder', 'Library/CloudStorage/OneDrive-Firma', 'Library-Bilder']) if (!WINDOWS) assert.doesNotThrow(folder('darwin', yes), yes);
+  if (WINDOWS) for (const no of ['AppData', 'AppData\\Local\\x']) assert.throws(folder('win32', no), /Versteckte Ordner/, no);
+  assert.doesNotThrow(folder('linux', 'Library/x'));
+});
+
+test('capital letters matter only where the system tells them apart', async (t) => {
+  const folder = path.join(tempDir(t), 'Bilder');
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'Team.png'), PNG);
+  const opened = openLocal([folder], path.join(folder.toUpperCase(), 'TEAM.PNG'));
+  if (process.platform === 'linux') return assert.rejects(opened, /approved/);
+  await (await opened).close();
+  assert.equal(approvableFolder(folder.toUpperCase(), os.homedir(), 'linux'), folder, 'the folder is remembered as it is called');
 });
 
 test('addresses in the own network are blocked', () => {

@@ -14,6 +14,7 @@ import { AGENTS, findCommand, SYSTEM_FOLDERS, type Agent, type Place } from './a
 import { isObject, readEntry, writeEntry, type Entry } from './config-file.js';
 import { locations } from './environment.js';
 import { messageOf, UserError } from './errors.js';
+import { moveOver } from './paths.js';
 import { run } from './process.js';
 
 export const ENTRY = 'wp-assistant';
@@ -65,7 +66,7 @@ export class Clients {
   /** The entry for an agent that is not in the list, to be copied by hand. */
   entry(): string {
     const [command, ...args] = this.ctx.stdio;
-    return JSON.stringify({ mcpServers: { [ENTRY]: { command, args, ...locations(this.place.env) } } }, null, 2);
+    return JSON.stringify({ mcpServers: { [ENTRY]: { command, args, ...locations(this.place) } } }, null, 2);
   }
 
   private agent(id: string): Agent {
@@ -125,7 +126,7 @@ export class Clients {
   /** The complete entry for a file that is still empty, to be copied by hand. */
   example(id: string): string {
     const a = this.agent(id);
-    return writeEntry('', a.format, [...a.servers, ENTRY], a.entry(this.ctx.stdio, locations(this.place.env).env));
+    return writeEntry('', a.format, [...a.servers, ENTRY], a.entry(this.ctx.stdio, locations(this.place).env));
   }
 
   async connect(id: string): Promise<ClientStatus> {
@@ -136,7 +137,7 @@ export class Clients {
     if (now.state === 'connected') return now;
     if (agent.ownCommand) await this.addWithCommand(now);
     else this.edit(agent, now.file, (old) => {
-      const entry = agent.entry(this.ctx.stdio, locations(this.place.env).env);
+      const entry = agent.entry(this.ctx.stdio, locations(this.place).env);
       if (!isObject(old) || commandOf(old).at(-1) !== 'mcp-stdio') return entry; // nothing of another program stays
       const kept = Object.fromEntries(Object.entries(old).filter(([k]) => !REPLACED.includes(k)));
       const variables = 'environment' in old || 'environment' in entry ? 'environment' : 'env';
@@ -168,13 +169,15 @@ export class Clients {
   }
 
   private async claude(args: string[]): Promise<void> {
-    const { home, env: all } = this.place;
+    const { home, env: all, platform } = this.place;
     const command = findCommand('claude', this.place) ?? findCommand('claude', { ...this.place, env: { PATH: path.join(home, '.claude/local') } });
     if (!command) throw new UserError('Claude Code wurde auf diesem Rechner nicht gefunden.');
     // Without the variables of a Claude Code session this program may have been started from.
-    const env = Object.fromEntries(Object.entries(all).filter(([k]) => !/^CLAUDE(CODE$|_CODE_)/.test(k)));
+    const env = Object.fromEntries(Object.entries(all).filter(([k]) => !/^(CLAUDE(CODE$|_CODE_)|PATH$)/i.test(k)));
     // Installed with npm, claude is a script that needs the "node" next to it.
-    const r = await run(command, args, { timeoutMs: 30_000, env: { ...env, HOME: home, PATH: `${path.dirname(command)}:${all.PATH ?? ''}` } });
+    Object.assign(env, { HOME: home, PATH: `${path.dirname(command)}${path.delimiter}${all.PATH ?? ''}` }, platform === 'win32' ? { USERPROFILE: home } : {});
+    const [file, line, verbatim] = command.endsWith('.cmd') ? [all.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(cmdQuote).join(' ')}"`], true] : [command, args, false];
+    const r = await run(file, line, { timeoutMs: 30_000, env, verbatim });
     if (r.code !== 0) throw new UserError(`Claude Code hat den Eintrag nicht geändert: ${(r.stderr.trim() || r.stdout.toString('utf8').trim() || 'keine Antwort').slice(0, 500)}`);
   }
 
@@ -188,6 +191,15 @@ export class Clients {
     }
     replaceFile(file, mark + result);
   }
+}
+
+/**
+ * One argument for a script of cmd.exe. Its quotes are masked as well, so that cmd.exe sees no quoted text the first time,
+ * in which "%" could not be masked; the second time, inside the script, the argument stands in quotes.
+ */
+export function cmdQuote(arg: string): string {
+  if (/["\r\n\0]/.test(arg)) throw new UserError(`Das geht unter Windows nicht als Argument: ${arg}`);
+  return `"${arg.replace(/\\+$/, '$&$&')}"`.replace(/[()\][%!^"`<>&|;, *?]/g, '^$&');
 }
 
 function notUnderstood(a: Agent, file: string): UserError {
@@ -208,7 +220,7 @@ function replaceFile(file: string, text: string): void {
     try {
       fs.writeFileSync(temp, content, { mode: 0o600 });
       fs.chmodSync(temp, mode); // not limited by the umask
-      fs.renameSync(temp, to);
+      moveOver(temp, to);
     } finally {
       fs.rmSync(temp, { force: true });
     }

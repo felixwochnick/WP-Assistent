@@ -46,6 +46,9 @@ const remove = (folder: string) => attempt(folder, async () => {
           <p v-if="!f.exists" class="text-warning">
             Der Ordner ist gerade nicht da. Ist das Laufwerk angeschlossen?
           </p>
+          <p v-else-if="f.problem" class="text-warning">
+            {{ f.problem }}
+          </p>
           <p v-else-if="!f.files" class="text-muted">
             Keine passenden Dateien
           </p>

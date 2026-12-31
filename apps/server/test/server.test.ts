@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { Assistant } from '../src/assistant.js';
@@ -13,7 +14,9 @@ import { createFolders, resolvePaths } from '../src/paths.js';
 import { AlreadyRunning, findService, isOlder, startService } from '../src/service.js';
 import { ensureService } from '../src/stdio.js';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { tempDir } from './helpers.js';
+import { permissions, plainEnv, tempDir } from './helpers.js';
+
+const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
 
 async function start(t: TestContext) {
   const paths = createFolders(resolvePaths({ WP_ASSISTANT_HOME: tempDir(t) }));
@@ -42,7 +45,7 @@ test('only programs with the token get in, web pages never', async (t) => {
 test('one service per user; its address is private and gone afterwards', async (t) => {
   const { paths, assistant, service } = await start(t);
   const file = path.join(paths.runtime, 'service.json');
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(permissions(file), 0o600);
   assert.equal((await findService(paths))?.token, service.token);
   await assert.rejects(startService(paths, assistant), AlreadyRunning);
   await service.stop();
@@ -56,7 +59,7 @@ test('one service per user; its address is private and gone afterwards', async (
 test('a lock holds between programs and ends with them, however they end', async (t) => {
   const file = path.join(tempDir(t), 'x.lock');
   const lock = new URL('../src/lock.js', import.meta.url).href;
-  const holder = spawn(process.execPath, ['--input-type=module', '-e', `import { tryLock } from '${lock}'; globalThis.release = tryLock('${file}'); console.log(!!globalThis.release); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const holder = spawn(process.execPath, ['--input-type=module', '-e', `import { tryLock } from '${lock}'; globalThis.release = tryLock(${JSON.stringify(file)}); console.log(!!globalThis.release); setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] });
   const ended = once(holder, 'exit');
   assert.equal(String((await once(holder.stdout, 'data'))[0]).trim(), 'true');
   assert.equal(tryLock(file), null);
@@ -123,10 +126,9 @@ test('the log names the agent that asked, as it introduced itself to mcp-stdio',
   const assistant = new Assistant({ paths, askpass: ['false'] });
   const service = await startService(paths, assistant);
   t.after(() => service.stop());
-  const cli = new URL('../src/cli.js', import.meta.url).pathname;
   for (const [name, versions] of [['codex-mcp-client', undefined], ['Ümlaut\nAgent', undefined], ['claude-code', ['2026-07-28']]] as const) {
     const client = new Client({ name, version: '1' }, versions ? { versionNegotiation: { mode: { pin: versions[0] } } } : {});
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp-stdio'], env: { WP_ASSISTANT_HOME: home, PATH: process.env.PATH! }, stderr: 'inherit' }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [cli, 'mcp-stdio'], env: { ...plainEnv(home), WP_ASSISTANT_HOME: home }, stderr: 'inherit' }));
     if (versions) assert.equal(client.getNegotiatedProtocolVersion(), versions[0]);
     await client.callTool({ name: 'wp_read', arguments: { site: 'x', args: ['plugin', 'list'] } });
     await client.close();
@@ -140,7 +142,7 @@ test('several agents behind one mcp-stdio do not get mixed up in the log', async
   const assistant = new Assistant({ paths, askpass: ['false'] });
   const service = await startService(paths, assistant);
   t.after(() => service.stop());
-  const child = spawn(process.execPath, [new URL('../src/cli.js', import.meta.url).pathname, 'mcp-stdio'], { env: { WP_ASSISTANT_HOME: home, PATH: process.env.PATH }, stdio: ['pipe', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [cli, 'mcp-stdio'], { env: { ...plainEnv(home), WP_ASSISTANT_HOME: home }, stdio: ['pipe', 'pipe', 'inherit'] });
   const agents = { 'codex-mcp-client': 'Codex', 'cursor-vscode': 'Cursor', 'claude-code': 'Claude Code', zed: 'Zed' };
   let answers = 0;
   const done = new Promise<void>((resolve) => child.stdout.on('data', (d) => (answers += String(d).split('\n').length - 1) >= 4 && resolve()));

@@ -9,6 +9,7 @@ import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import type { Site } from './config.js';
 import { messageOf, UserError } from './errors.js';
+import { moveOver } from './paths.js';
 import { lastLine, type WordPress } from './wordpress.js';
 
 export interface Backup {
@@ -93,17 +94,20 @@ export class Backups {
     const id = idAt(now);
     const file = this.file(site.id, id);
     const part = `${file}.part`;
+    const start = fromHeader();
+    const end = tail();
+    let closed: Promise<unknown> = Promise.resolve();
     try {
-      const start = fromHeader();
-      const end = tail();
       const written = pipeline(start, end, zlib.createGzip(), fs.createWriteStream(part, { mode: 0o600 }));
-      written.catch(() => {}); // reported below
+      closed = written.catch(() => {}); // reported below
       const r = await this.wordpress.wp(site, ['db', 'export', '-'], { sink: start, timeoutMs: TIMEOUT });
       if (r.code !== 0) throw new UserError(lastLine({ ...r, stdout: start.heldBack() }));
       await written;
       if (!COMPLETE.test(end.text())) throw new UserError('der Export der Datenbank ist unvollständig');
-      fs.renameSync(part, file);
+      moveOver(part, file);
     } catch (err) {
+      start.destroy();
+      await closed; // Windows does not delete an open file
       fs.rmSync(part, { force: true });
       throw new UserError(`Die Sicherung der Datenbank von „${site.name}“ ist fehlgeschlagen: ${messageOf(err)}`);
     }

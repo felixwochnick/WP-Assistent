@@ -208,8 +208,8 @@ const actions: Mock = {
   'folders': async () => {
     await wait(200)
     return state.mediaFolders.map(folder => folder.startsWith('/media')
-      ? { folder, exists: false, files: 0, more: false, newest: [] }
-      : { folder, exists: true, files: 42, more: false, newest: ['Sommerfest 2026.jpg', 'Team/Gruppenfoto.jpg', 'Logo.png'] })
+      ? { folder, exists: false, problem: null, files: 0, more: false, newest: [] }
+      : { folder, exists: true, problem: null, files: 42, more: false, newest: ['Sommerfest 2026.jpg', 'Team/Gruppenfoto.jpg', 'Logo.png'] })
   },
   'folder-add': ({ folder }) => {
     state.mediaFolders = [...new Set([...state.mediaFolders, folder])]

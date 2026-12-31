@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test, type TestContext } from 'node:test';
 import { Assistant } from '../src/assistant.js';
 import { newSite } from '../src/config.js';
 import { createFolders, resolvePaths } from '../src/paths.js';
 import type { RunResult } from '../src/process.js';
-import { tempDir } from './helpers.js';
+import { plainEnv, tempDir } from './helpers.js';
 
 /** Its server answers with this, without any network. */
 function answering(t: TestContext, r: Partial<RunResult>) {
@@ -87,7 +88,7 @@ test('on the command line, an agent cannot forge or hide a line of the log', asy
   const assistant = new Assistant({ paths: createFolders(resolvePaths({ WP_ASSISTANT_HOME: home })), askpass: ['false'] });
   await assert.rejects(assistant.write('a', ['x\n30.12.2026, 09:15:02\ta\tCodex\tok\twp_write plugin delete akismet'], undefined, 'Cursor'));
   await assert.rejects(assistant.read(`b\u001b[2K\r30.12.2026${'x'.repeat(500)}`, ['a\u202Eb'], 'Cursor'));
-  const out = execFileSync(process.execPath, [new URL('../src/cli.js', import.meta.url).pathname, 'log'], { env: { PATH: process.env.PATH, HOME: home, WP_ASSISTANT_HOME: home }, encoding: 'utf8' });
+  const out = execFileSync(process.execPath, [fileURLToPath(new URL('../src/cli.js', import.meta.url)), 'log'], { env: { ...plainEnv(home), WP_ASSISTANT_HOME: home }, encoding: 'utf8' });
   const lines = out.trimEnd().split('\n');
   assert.deepEqual(lines.map((l) => l.split('\t')[2]), ['Cursor', 'Cursor'], out);
   assert.doesNotMatch(out, /[^\P{C}\n\t]/u);

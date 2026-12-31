@@ -46,14 +46,42 @@ const mentions = (file: string) => {
 };
 
 const config = (p: Place) => p.env.XDG_CONFIG_HOME || path.join(p.home, '.config');
-const support = (p: Place, name: string) => path.join(p.platform === 'darwin' ? path.join(p.home, 'Library', 'Application Support') : config(p), name);
+const windows = (p: Place) => p.platform === 'win32';
+const roaming = (p: Place) => p.env.APPDATA || path.join(p.home, 'AppData', 'Roaming');
+const local = (p: Place) => p.env.LOCALAPPDATA || path.join(p.home, 'AppData', 'Local');
+/** The folder in which desktop apps keep their settings. */
+const support = (p: Place, name: string) => path.join(windows(p) ? roaming(p) : p.platform === 'darwin' ? path.join(p.home, 'Library', 'Application Support') : config(p), name);
 const there = (...files: string[]) => files.some((f) => fs.existsSync(f));
+
+const zed = (p: Place) => (windows(p) ? support(p, 'Zed') : path.join(p.platform === 'darwin' ? path.join(p.home, '.config') : config(p), 'zed'));
+const devin = (p: Place) => path.join(windows(p) ? roaming(p) : config(p), 'devin');
+
+/** The names under which Windows knows Claude Desktop as a package: from claude.ai and, as far as known, from its store. */
+const CLAUDE_PACKAGES = ['Claude_pzs8sxrjxfjjc', 'AnthropicPBC.Claude_fnn82j28hfe8t'];
+
+/**
+ * Claude Desktop for Windows has moved its files twice, and which ones it reads depends on the folders and marks it finds:
+ * a folder that somebody else makes can cost the person all their settings there. So this only ever names one that exists
+ * (see `found`), and the place of the first versions when there is none.
+ */
+function claudeDesktop(p: Place): string {
+  if (!windows(p)) return support(p, 'Claude');
+  for (const name of CLAUDE_PACKAGES) {
+    const inPackage = path.join(local(p), 'Packages', name, 'LocalCache', 'Roaming', 'Claude');
+    const own = path.join(local(p), 'Claude-Data', name.toLowerCase());
+    const marks = there(inPackage) ? fs.readdirSync(inPackage).filter((f) => f.startsWith('.user-data-')) : [];
+    if (there(own) && !marks.some((m) => m.startsWith('.user-data-back'))) return own;
+    if (there(inPackage) && !marks.some((m) => m.startsWith('.user-data-left'))) return inPackage;
+  }
+  return support(p, 'Claude');
+}
 
 /** Apps started from the desktop often lack the PATH of the shell, so the usual places are searched as well. */
 export function findCommand(name: string, p: Place): string | null {
   const dirs = [
-    ...(p.env.PATH ?? '').split(':').filter((d) => path.isAbsolute(d)),
+    ...(p.env.PATH ?? '').split(windows(p) ? ';' : ':').filter((d) => path.isAbsolute(d)),
     ...['.local/bin', `.${name}/bin`, '.npm-global/bin', '.bun/bin'].map((d) => path.join(p.home, d)), ...p.system,
+    ...(windows(p) ? [path.join(roaming(p), 'npm'), ...['Microsoft/WinGet/Links', 'Programs/OpenAI/Codex/bin', 'agy/bin', 'devin/cli/bin'].map((d) => path.join(local(p), d))] : []),
   ];
   const usable = (file: string) => {
     try {
@@ -63,7 +91,8 @@ export function findCommand(name: string, p: Place): string | null {
       return false;
     }
   };
-  return dirs.map((d) => path.join(d, name)).find(usable) ?? null;
+  const files = windows(p) ? [`${name}.exe`, `${name}.cmd`] : [name];
+  return dirs.flatMap((d) => files.map((f) => path.join(d, f))).find(usable) ?? null;
 }
 
 const stdio = ([command, ...args]: readonly string[], env: Record<string, string> | undefined, more: Entry = {}): Entry => ({ command, args, ...(env ? { env } : {}), ...more });
@@ -75,8 +104,8 @@ export const AGENTS: Agent[] = [
   {
     id: 'claude-desktop', name: 'Claude Desktop', uses: 'Desktop-App', next: 'Beende Claude Desktop ganz und starte es neu.',
     format: 'json', servers: ['mcpServers'],
-    file: (p) => path.join(support(p, 'Claude'), 'claude_desktop_config.json'),
-    found: (p) => there(support(p, 'Claude')),
+    file: (p) => path.join(claudeDesktop(p), 'claude_desktop_config.json'),
+    found: (p) => there(claudeDesktop(p)),
     entry: (c, env) => stdio(c, env),
   },
   {
@@ -124,8 +153,8 @@ export const AGENTS: Agent[] = [
   {
     id: 'zed', name: 'Zed', uses: 'Editor', next: 'Gilt sofort. Zed zeigt den Server unter „AI“ in den Einstellungen.',
     format: 'jsonc', servers: ['context_servers'],
-    file: (p) => path.join(p.platform === 'darwin' ? path.join(p.home, '.config') : config(p), 'zed', 'settings.json'),
-    found: (p) => there(path.join(p.platform === 'darwin' ? path.join(p.home, '.config') : config(p), 'zed')),
+    file: (p) => path.join(zed(p), 'settings.json'),
+    found: (p) => there(zed(p)),
     entry: (c, env) => stdio(c, env, { timeout: 600 }), // seconds, Zed allows no more
   },
   {
@@ -148,8 +177,8 @@ export const AGENTS: Agent[] = [
   {
     id: 'devin', name: 'Devin', uses: 'Desktop-App (früher Windsurf) und Befehlszeile', next: 'Starte Devin neu.',
     format: 'jsonc', servers: ['mcpServers'],
-    file: (p) => path.join(config(p), 'devin', 'mcp_config.json'),
-    found: (p) => there(path.join(config(p), 'devin')) || findCommand('devin', p) !== null,
+    file: (p) => path.join(devin(p), 'mcp_config.json'),
+    found: (p) => there(devin(p)) || findCommand('devin', p) !== null,
     entry: (c, env) => stdio(c, env),
   },
 ];
