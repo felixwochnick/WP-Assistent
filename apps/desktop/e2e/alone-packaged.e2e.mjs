@@ -204,7 +204,7 @@ test('the app on a Mac: window, agent, quit, start at login', { skip: !MAC && 'm
   const { pid } = await service();
   assert.match(await agent.call('wp_read', { site: 'meine-kundenseite', args: ['option', 'get', 'blogname'] }), /WP-Assistent Test/);
   assert.equal((await service()).pid, pid, 'the service of the app');
-  await new Promise((r) => setTimeout(r, 6000)); // the window looks every few seconds
+  await new Promise((r) => setTimeout(r, 12_000)); // the window looks every 8 seconds, then it checks the new site
   shot('mac-site');
   // Quitting takes a moment, longer with an agent. Who opens the app again in that time gets a new one.
   quit();
