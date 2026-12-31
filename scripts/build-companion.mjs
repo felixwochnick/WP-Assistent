@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { licensesOf } from './licenses.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist', 'companion');
@@ -46,21 +47,12 @@ const result = await esbuild.build({
 });
 
 console.log('==> Licenses');
-const packages = new Set();
-for (const input of Object.keys(result.metafile.inputs)) {
-  const m = /^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//.exec(input);
-  if (m) packages.add(path.resolve(root, m[1]));
-}
-const notices = [...packages].sort().map((dir) => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
-  const file = fs.readdirSync(dir).find((f) => /^(licen[cs]e|copying)(\.|$)/i.test(f));
-  return `${pkg.name} ${pkg.version} (${pkg.license ?? '?'})\n${'-'.repeat(60)}\n${file ? fs.readFileSync(path.join(dir, file), 'utf8').trim() : `License: ${pkg.license}`}\n`;
-});
+const notices = licensesOf(Object.keys(result.metafile.inputs).map((f) => path.resolve(root, f)));
+console.log(`    ${notices.length} npm packages and Node.js`);
 const nodeLicense = ['..', '.'].map((d) => path.join(path.dirname(process.execPath), d, 'LICENSE')).find((f) => fs.existsSync(f)); // Windows: next to node.exe
 if (!nodeLicense) throw new Error(`The license of Node.js is not where it belongs, near ${process.execPath}`);
 notices.push(`Node.js ${process.version} – contained in the executable\n${'-'.repeat(60)}\n${fs.readFileSync(nodeLicense, 'utf8').trim()}\n`);
 fs.writeFileSync(path.join(out, 'THIRD-PARTY-LICENSES.txt'), `WP-Assistent – software of others that it contains\n\n${notices.join('\n')}`);
-console.log(`    ${packages.size} npm packages and Node.js`);
 
 console.log('==> Executable');
 const blob = path.join(out, 'sea.blob');

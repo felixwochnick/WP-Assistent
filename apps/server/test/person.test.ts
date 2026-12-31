@@ -40,16 +40,24 @@ const CONNECTING = [
 ];
 
 test('nothing that protects a live site can be switched off without a person', async (t) => {
-  const { config, pipe, terminal } = computer(t);
+  const { config, pipe } = computer(t);
   const before = config();
   await Promise.all([...RELEASES, ...CONNECTING].flatMap((args) => [
     pipe(args).then((r) => assert.match(`${r.code} ${r.out}`, /^1 Das muss jemand in einem Terminal bestätigen/)),
     pipe([...args, '--yes']).then((r) => assert.match(`${r.code} ${r.out}`, /^1 Das muss jemand/)),
-    noTerminal || terminal([...args, '--yes'], 'j', { CLAUDECODE: '1' }).then((r) => assert.match(`${r.code} ${r.out}`, /^1 \s*Das entscheidet ein Mensch, nicht ein Agent \(Claude Code\)/)),
   ]));
-  await Promise.all(RELEASES.map((args) => noTerminal || terminal(args, 'n').then((r) => assert.match(`${r.code} ${r.out}`, /^1 \s*.*\[j\/N\]/))));
   assert.deepEqual(config(), before);
   assert.match((await pipe(CONNECTING.at(-1)!)).out, /Mit --live geht es auch so/);
+});
+
+test('nor in the terminal of an agent, nor when the person says no', { skip: noTerminal }, async (t) => {
+  const { config, terminal } = computer(t);
+  const before = config();
+  await Promise.all([
+    ...[...RELEASES, ...CONNECTING].map((args) => terminal([...args, '--yes'], 'j', { CLAUDECODE: '1' }).then((r) => assert.match(`${r.code} ${r.out}`, /^1 \s*Das entscheidet ein Mensch, nicht ein Agent \(Claude Code\)/))),
+    ...RELEASES.map((args) => terminal(args, 'n').then((r) => assert.match(`${r.code} ${r.out}`, /^1 \s*.*\[j\/N\]/))),
+  ]);
+  assert.deepEqual(config(), before);
 });
 
 test('a person in a terminal can, and what makes a site safer needs no question', { skip: noTerminal }, async (t) => {

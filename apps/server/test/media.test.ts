@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
@@ -156,4 +157,18 @@ test('downloads only from public https addresses, also after a redirect', async 
   // the real rules, without the exception for the test server
   for (const url of [`${base}/bild%20eins.png`, 'https://127.0.0.1/', 'https://[::1]/', 'https://[::ffff:127.0.0.1]/', 'https://2130706433/']) await assert.rejects(openRemote(url, temp), /own network/, url);
   assert.deepEqual(fs.readdirSync(temp), []);
+});
+
+test('macOS: a folder that the system refuses does not hide the others', async (t) => {
+  const [allowed, refused] = [tempDir(t), tempDir(t)];
+  fs.writeFileSync(path.join(allowed, 'team.jpg'), 'x');
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' });
+  t.after(() => Object.defineProperty(process, 'platform', platform));
+  const readdir = fsp.readdir as (dir: string, opts: object) => Promise<unknown>;
+  t.mock.method(fsp, 'readdir', (dir: string, opts: object) => (dir === refused ? Promise.reject(Object.assign(new Error('no'), { code: 'EPERM' })) : readdir(dir, opts)));
+  const found = await listMedia([refused, allowed]);
+  assert.deepEqual(found.files.map((f) => path.basename(f.file)), ['team.jpg']);
+  assert.match(found.problems!.join(), /Files & Folders/);
+  await assert.rejects(listMedia([refused]), /macOS does not let/);
 });

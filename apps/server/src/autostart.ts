@@ -87,6 +87,7 @@ const programArguments = (command: readonly string[]) => `<key>ProgramArguments<
 \t<array>${command.map((a) => `\n\t\t<string>${xml(a)}</string>`).join('')}
 \t</array>`;
 
+/** AbandonProcessGroup: otherwise macOS ends the service together with the app, in the middle of a change to a site. */
 export const LAUNCH_AGENT: Text = {
   part: programArguments,
   find: /<key>ProgramArguments<\/key>\s*<array>.*?<\/array>/s,
@@ -104,6 +105,8 @@ export const LAUNCH_AGENT: Text = {
 \t<true/>
 \t<key>ProcessType</key>
 \t<string>Interactive</string>
+\t<key>AbandonProcessGroup</key>
+\t<true/>
 </dict>
 </plist>
 `,

@@ -18,6 +18,7 @@ import { instance, keyring } from '../../server/build/e2e/setup.js';
 import { Autostart } from '../../server/build/src/autostart.js';
 import { resolvePaths } from '../../server/build/src/paths.js';
 import { findService } from '../../server/build/src/service.js';
+import { inTerminal } from '../../server/build/test/helpers.js';
 
 const { LOCALAPPDATA, APPDATA, WPA_SESSION, WPA_SHOTS, WPA_APPIMAGE, WPA_INSTALLER, WPA_DMG } = process.env;
 const HOME = os.homedir();
@@ -146,7 +147,7 @@ test('the AppImage starts in the background, and an agent reaches it through the
 // ---------------------------------------------------------------------------------------------------------- Windows
 
 test('the installer replaces an app that is in use, and removes it', { skip: WINDOWS ? !WPA_INSTALLER && 'WPA_INSTALLER is not set' : 'Windows' }, async (t) => {
-  const install = () => execFileSync(WPA_INSTALLER, ['/S'], { stdio: 'inherit' });
+  const install = (how) => execFileSync(WPA_INSTALLER, [how], { stdio: 'inherit' });
   const size = () => fs.statSync(ENTRY, { throwIfNoEntry: false })?.size;
   const current = size();
   fs.appendFileSync(ENTRY, 'old'); // an older version, for the installer
@@ -155,10 +156,14 @@ test('the installer replaces an app that is in use, and removes it', { skip: WIN
   const agent = await startAgent(t, fs.readFileSync(claudeConfig, 'utf8'));
   assert.match(await agent.call('list_sites', {}), /Meine Kundenseite/);
   const ended = once(app, 'exit');
-  install();
+  install('/S');
   await ended; // the installer closes the app …
   assert.equal(size(), current, 'the program is replaced');
   assert.match(await agent.call('list_sites', {}), /Meine Kundenseite/, '… and the program of the agent goes on');
+  assert.ok(autostart().includes(APP), 'the start at login stays');
+  // With its window (here without questions), the installer has the old uninstaller remove everything first.
+  install('/P');
+  assert.equal(size(), current);
   assert.ok(autostart().includes(APP), 'the start at login stays');
 
   const settings = path.join(resolvePaths().config, 'sites.json');
@@ -215,7 +220,18 @@ test('the app on a Mac: window, agent, quit, start at login', { skip: !MAC && 'm
   shot('mac-background');
   run('open', '-a', 'WP-Assistent');
   await becomes(kind, (k) => k === 'Foreground');
+
+  // Quitting does not cut off a change to a site, although macOS ends what belongs to a program that it has started.
+  const allow = await inTerminal([ENTRY, 'site', 'access', 'meine-kundenseite', 'write'], process.env, (text) => (/\[j\/N\] ?$/.test(text) ? 'j' : undefined));
+  assert.equal(allow.code, 0, allow.out);
+  const [started, finished] = ['/tmp/wpa-change-started', '/tmp/wpa-change-finished']; // the website is on this computer
+  const other = await startAgent(t, fs.readFileSync(claudeConfig, 'utf8'));
+  const change = other.call('wp_write', { site: 'meine-kundenseite', args: ['eval', `touch("${started}"); sleep(6); touch("${finished}");`] });
+  await Promise.race([change, becomes(() => fs.existsSync(started), Boolean, 60)]);
   quit();
+  assert.match(await change, /Exit code: 0/);
+  assert.ok(fs.existsSync(finished));
+  await other.client.close();
   await gone();
 });
 

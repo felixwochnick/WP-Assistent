@@ -55,7 +55,8 @@ export class Clients {
   private readonly place: Place;
 
   constructor(private readonly ctx: ClientsContext) {
-    this.place = { home: ctx.home ?? os.homedir(), env: ctx.env ?? process.env, platform: ctx.platform ?? process.platform, system: ctx.system ?? SYSTEM_FOLDERS };
+    const platform = ctx.platform ?? process.platform;
+    this.place = { home: ctx.home ?? os.homedir(), env: ctx.env ?? process.env, platform, system: ctx.system ?? (platform === 'win32' ? [] : SYSTEM_FOLDERS) };
   }
 
   /** The command that agents start. */

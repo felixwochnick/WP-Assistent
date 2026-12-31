@@ -49,10 +49,15 @@ const WINDOWS = process.platform === 'win32';
 /** Longest path of a Unix socket on macOS (Linux: 108). While ssh creates the socket, it appends up to 18 characters. */
 const MAX_SOCKET_PATH = 104 - 18;
 
-/** The ssh of Windows itself: one that came with Git knows neither its agent nor its paths. */
+/**
+ * In Windows first its own ssh: one that came with Git knows neither its agent nor its paths. Always with the folder, because
+ * Windows would look for a mere name in the current folder first, which can be a project of somebody else.
+ */
 function program(name: 'ssh' | 'ssh-keygen'): string {
-  const file = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH', `${name}.exe`);
-  return WINDOWS && fs.existsSync(file) ? file : name;
+  if (!WINDOWS) return name;
+  const folders = [path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'OpenSSH'), ...(process.env.PATH ?? '').split(';').filter((d) => path.isAbsolute(d))];
+  const files = folders.map((d) => path.join(d, `${name}.exe`));
+  return files.find((f) => fs.existsSync(f)) ?? files[0]!;
 }
 
 async function tool(name: 'ssh' | 'ssh-keygen', args: readonly string[], opts: RunOptions): Promise<RunResult> {
@@ -62,6 +67,13 @@ async function tool(name: 'ssh' | 'ssh-keygen', args: readonly string[], opts: R
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
     throw new UserError(`Auf diesem Rechner fehlt das Programm „${name}“.${WINDOWS ? ' Du findest es in den Einstellungen von Windows unter „Optionale Features“ als „OpenSSH-Client“.' : ''}`);
   }
+}
+
+/** `version`: from ssh -V. An older one does not ask our program for the password but a person, in a console that nobody sees. */
+export function checkAskpass(version: string): void {
+  const [, major, minor] = /OpenSSH\D*(\d+)\.(\d+)/.exec(version) ?? [];
+  if (!major || Number(major) * 100 + Number(minor) >= 804) return;
+  throw new UserError(`Das SSH-Programm von Windows ist zu alt für die Anmeldung mit Passwort (${major}.${minor}, nötig ist 8.4). Installiere die Updates von Windows oder nimm einen SSH-Schlüssel.`);
 }
 
 /** A path in an option of ssh, which reads a backslash as the beginning of a special character. */
@@ -168,10 +180,13 @@ export class Ssh {
     return file;
   }
 
+  private version: Promise<string> | undefined;
+
   private async environment(login: Login, ticket: string): Promise<NodeJS.ProcessEnv> {
     const env = { ...process.env };
     delete env[ASKPASS_ENV];
     if (login.ssh.auth !== 'password') return { ...env, SSH_ASKPASS_REQUIRE: 'never' };
+    if (WINDOWS) checkAskpass(await (this.version ??= tool('ssh', ['-V'], { timeoutMs: 10_000 }).then((r) => r.stderr)));
     const target: AskpassTarget = { site: login.id, ...(await this.resolve(login)), ticket };
     fs.writeFileSync(ticket, '', { mode: 0o600 });
     return { ...env, SSH_ASKPASS: this.askpassProgram(), SSH_ASKPASS_REQUIRE: 'force', [ASKPASS_ENV]: JSON.stringify(target) };

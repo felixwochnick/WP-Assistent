@@ -71,13 +71,13 @@ test('login with a password from the keyring, which never shows up elsewhere', a
   const { assistant, add, home } = setup(t);
   const site = await add(passwordSite('pw'));
   await assert.rejects(assistant.ssh.exec(site, ['true'], T), /kein Passwort/);
-  await keyring.set(site.id, instance.site.password);
 
-  // Look at all command lines on this computer while logins happen. Windows gives the helper nothing but ssh's question.
+  // Look at all command lines on this computer while the password is stored and used. Windows gives the helper nothing but ssh's question.
   const watch = watchCommandLines();
   t.after(watch.stop);
   const helper = WINDOWS ? "'s password: " : 'askpass';
   for (let i = 0; i < 3 || (i < 30 && !watch.seen(helper)); i++) {
+    await keyring.set(site.id, instance.site.password);
     assert.equal((await assistant.ssh.exec(site, ['id', '-un'], T)).stdout.toString().trim(), owner);
     await assistant.ssh.close(site);
   }

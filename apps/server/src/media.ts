@@ -146,13 +146,14 @@ const MAX_DEPTH = 6;
 const MAX_SEEN = 20_000;
 
 /** Media files in the approved folders, newest first. `query`: words that have to be in the path. */
-export async function listMedia(folders: readonly string[], query = '', limit = 200): Promise<{ files: MediaFile[]; more: boolean }> {
+export async function listMedia(folders: readonly string[], query = '', limit = 200): Promise<{ files: MediaFile[]; more: boolean; problems?: string[] }> {
   const words = query.toLowerCase().normalize('NFC').split(/\s+/).filter(Boolean);
   const files: MediaFile[] = [];
+  const refused: UserError[] = [];
   let seen = 0;
   const walk = async (dir: string, root: string, depth: number): Promise<void> => {
     const entries = await fsp.readdir(dir, { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
-      if (dir === root && err.code === 'EPERM' && process.platform === 'darwin') throw notAllowed(dir);
+      if (dir === root && err.code === 'EPERM' && process.platform === 'darwin') refused.push(notAllowed(dir));
       return [];
     });
     for (const e of entries) {
@@ -169,8 +170,9 @@ export async function listMedia(folders: readonly string[], query = '', limit = 
     }
   };
   for (const folder of folders) await walk(folder, folder, 1);
+  if (refused.length && refused.length === folders.length) throw refused[0]!;
   files.sort((a, b) => b.modified.localeCompare(a.modified));
-  return { files: files.slice(0, limit), more: files.length > limit || seen > MAX_SEEN };
+  return { files: files.slice(0, limit), more: files.length > limit || seen > MAX_SEEN, ...(refused.length ? { problems: refused.map((r) => r.message) } : {}) };
 }
 
 /** Opens a file from an approved folder. Links that lead out of the folder and hidden files are refused. */

@@ -6,19 +6,21 @@ Jetzt auch für macOS und Windows.
 
 - Pakete für Macs mit Apple-Chip und mit Intel-Prozessor (ab macOS 13.5) und für Windows 10 und 11 (x64)
 - SSH-Passwörter liegen dort im Schlüsselbund von macOS oder in der Anmeldeinformationsverwaltung von Windows.
-- Das Fenster schließen lässt die App in der Menüleiste oder im Infobereich der Taskleiste weiterlaufen. Start beim
-  Anmelden geht auf allen Systemen.
+- Schließt du das Fenster, läuft die App weiter: unter macOS in der Menüleiste, unter Windows im Infobereich der
+  Taskleiste. Auf allen Systemen kann sie beim Anmelden starten.
 - Agenten verbindet die App auch dort selbst. Unter Windows findet sie Claude Desktop an den alten und neuen Orten.
-- Unter „Medien“ steht jetzt, wenn ein freigegebener Ordner fehlt oder das System den Zugriff verweigert.
+- „Medien“ zeigt an, wenn ein freigegebener Ordner fehlt oder das System den Zugriff verweigert.
+- Die Lizenzen der Programmteile im Fenster liegen den Paketen bei. In 0.1.0 und 0.2.0 fehlten sie.
 
 **Erster Start:** Die Pakete sind nicht signiert, macOS und Windows halten die App deshalb auf.
 
 - macOS: „Fertig“, dann Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“
 - Windows: „Weitere Informationen“, dann „Trotzdem ausführen“. Mit eingeschalteter „Smart App Control“ startet sie nicht.
 
-Getestet auf Rechnern von GitHub (macOS 15 mit beiden Prozessoren, Windows Server 2025, Ubuntu 22.04): installieren,
-Seite mit Passwort verbinden, Agent verbinden, ändern, sichern, zurückspielen. Von Hand hat sie unter macOS und Windows
-noch niemand benutzt, und bei einem Hoster ist sie noch nicht getestet.
+Getestet auf Rechnern von GitHub (macOS 15 mit beiden Prozessoren, Windows Server 2025, Ubuntu): installieren, Seite mit
+Schlüssel und mit Passwort verbinden, lesen, ändern, sichern, zurückspielen. Den Agenten spielt dabei ein Testprogramm. Mit
+Claude Desktop, Codex oder Cursor selbst ist die App unter macOS und Windows noch nicht ausprobiert, und bei einem Hoster
+ist sie noch nicht getestet.
 
 Welche Datei? `aarch64.dmg` für Macs mit Apple-Chip, `x64.dmg` für Macs mit Intel-Prozessor, `x64-setup.exe` für Windows,
 `.deb` für Debian und Ubuntu ab 22.04, `.AppImage` für andere Linux-Systeme, `.tar.gz` nur für die Befehlszeile unter Linux.

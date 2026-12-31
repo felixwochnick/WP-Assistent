@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
 import { keychainPassword } from '../src/keyring.js';
-import { problemIn, Ssh, type Login } from '../src/ssh.js';
+import { checkAskpass, problemIn, Ssh, type Login } from '../src/ssh.js';
 import { WINDOWS } from './helpers.js';
 
 const login = (user = 'web'): Login => ({ id: 's', ssh: { host: 'example.org', user, auth: 'key' } });
@@ -21,6 +21,11 @@ test('a connection is shared as long as the name of its socket is not too long',
   assert.equal(option(mac, 'ControlPath'), own);
   assert.notEqual(option(mac, 'ControlPath', login('root')), own, 'every user has a connection of their own');
   for (const no of [`/${'x'.repeat(90)}`, '/100%/run']) assert.deepEqual([option(no, 'ControlMaster'), option(no, 'ControlPath')], ['no', 'none'], no);
+});
+
+test('Windows: an ssh that is too old for a password is named, one of an unknown kind is tried', () => {
+  assert.throws(() => checkAskpass('OpenSSH_for_Windows_8.1p1, LibreSSL 3.0.2'), /zu alt .*8\.1.*8\.4/);
+  for (const fine of ['OpenSSH_for_Windows_9.5p1, LibreSSL 3.8.2', 'OpenSSH_8.4p1', 'OpenSSH_10.0p2', '']) checkAskpass(fine);
 });
 
 test('paths in options of ssh', () => {

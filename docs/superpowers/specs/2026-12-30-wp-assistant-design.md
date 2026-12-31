@@ -171,7 +171,8 @@ Hosters lädt dann beliebige Adressen.
 - `wp_read` zeigt keine Passwort-Hashes, Sitzungen und Anwendungspasswörter von Benutzern. Zugangsdaten, die Plugins in
   Einstellungen ablegen (z. B. für den Mailversand), kann es zeigen.
 - Viele Agenten führen je nach Einstellung selbst Befehle auf dem Rechner aus. Regel 7 hält Versehen auf, aber keinen
-  Agenten, der sie gezielt umgeht, zum Beispiel über die Konfigurationsdatei. Dagegen hilft nur, ihnen Befehle mit
+  Agenten, der sie gezielt umgeht, zum Beispiel über die Konfigurationsdatei. Ein solcher Agent kann auch den Schlüsselbund
+  abfragen. Dagegen hilft nur, ihnen Befehle mit
   `wp-assistant` nicht dauerhaft zu erlauben.
 - Der Name eines Agenten im Protokoll ist seine eigene Angabe, kein Beweis.
 - Was ein Agent liest, geht an seinen Anbieter. Bei Live-Seiten können das personenbezogene Daten sein, z. B. Benutzer oder
@@ -240,7 +241,8 @@ Von Claude getroffen, weil sie offen waren. Bitte beim Lesen prüfen:
 - **Änderungen auf einer Live-Seite erlaubt man erst nach einer Rückfrage**, verbieten geht sofort.
 - **Seiten werden einmal pro Start geprüft**, danach nur auf Klick. Mit einem falschen Passwort wäre sonst jeder Blick auf
   die Seite eine fehlgeschlagene Anmeldung beim Hoster.
-- **Einträge in Agenten zeigen auf die App selbst** (`wp-assistant-app mcp-stdio`), nicht auf den Dienst darin. Beim AppImage
-  liegt der Dienst nach jedem Start an einem anderen Ort.
+- **Unter Linux zeigen Einträge in Agenten auf die App selbst** (`wp-assistant-app mcp-stdio`), nicht auf den Dienst darin. Beim
+  AppImage liegt der Dienst nach jedem Start an einem anderen Ort. Unter macOS und Windows zeigen sie auf `wp-assistant` in der
+  installierten App.
 - **Pakete:** `.deb` für Debian und Ubuntu ab 22.04, AppImage für andere, dazu ein Archiv nur mit der Befehlszeile, je für
-  x64 und arm64. Veröffentlicht werden genau die Dateien, die der Test vorher installiert und benutzt hat.
+  x64 und arm64. Für macOS ein `.dmg` je Prozessor, für Windows ein Installationsprogramm für x64. Veröffentlicht werden genau die Dateien, die der Test vorher installiert und benutzt hat.

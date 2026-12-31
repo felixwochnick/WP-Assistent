@@ -37,7 +37,8 @@ export async function ensureService(paths: Paths, start: readonly string[]): Pro
     // Again when it could not start, because the old one still finishes something.
     if (ended && i % 10 === 0) {
       ended = false;
-      const child = spawn(command!, args, { detached: true, stdio: 'ignore', windowsHide: true });
+      // Not in the folder of the agent, which often is a project: Windows locks a folder that a program runs in.
+      const child = spawn(command!, args, { cwd: paths.data, detached: true, stdio: 'ignore', windowsHide: true });
       child.on('error', (err) => (failure = err.message));
       child.on('exit', () => (ended = true));
       child.unref();

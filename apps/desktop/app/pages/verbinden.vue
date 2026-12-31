@@ -141,7 +141,7 @@ onBeforeUnmount(() => {
             <UInput v-model="form.user" class="w-full" autocomplete="off" spellcheck="false" />
           </UFormField>
           <URadioGroup v-model="form.auth" legend="Anmeldung" :items="AUTH" orientation="horizontal" :ui="{ fieldset: 'gap-x-6' }" />
-          <UFormField v-if="form.auth === 'password'" label="Passwort" description="Es kommt in den Schlüsselbund deines Systems. Agenten sehen es nie." required>
+          <UFormField v-if="form.auth === 'password'" label="Passwort" description="Es kommt in den Schlüsselbund deines Systems. WP-Assistent gibt es keinem Agenten." required>
             <UInput v-model="form.password" type="password" class="w-full" autocomplete="off" required />
           </UFormField>
           <UFormField v-else label="Schlüsseldatei" description="Leer lassen, wenn ssh deinen Schlüssel von selbst findet. Schlüssel mit Passphrase gehen über den SSH-Agenten.">

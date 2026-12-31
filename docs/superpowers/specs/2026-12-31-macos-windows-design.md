@@ -32,6 +32,9 @@ den es schon gibt, und legt dort nie einen Ordner an.
 **macOS:** Startet jemand die App aus dem Disk-Image, sagt sie das und beendet sich. Der Eintrag in den Agenten würde sonst auf
 ein Image zeigen, das nach dem Auswerfen fehlt.
 
+**Beenden unter macOS:** Startet macOS die App beim Anmelden, beendet es mit ihr auch alles, was sie gestartet hat. Damit
+eine laufende Änderung noch fertig wird, steht im LaunchAgent `AbandonProcessGroup`.
+
 **Windows:** Läuft das Programm bei einem Update noch für einen Agenten, benennt das Installationsprogramm die alte Datei um,
 statt abzubrechen. Laufende Aufträge macht sie zu Ende.
 
@@ -55,4 +58,4 @@ WordPress läuft unter Windows im selben Docker-Aufbau wie unter Linux, in WSL. 
 GitHub nicht zuverlässig, also laufen PHP, MariaDB und WP-CLI dort direkt (`dev/wordpress/runner.mjs`).
 
 **Nicht geprüft:** die Hinweise beim ersten Start, das Symbol in der Leiste mit der Maus, die Auswahl von Ordnern im Dialog des
-Systems, Claude Desktop selbst, Windows 10 und 11 als solche (geprüft wird Windows Server 2025).
+Systems, Claude Desktop und die anderen Agenten selbst, Windows 10 und 11 als solche (geprüft wird Windows Server 2025).

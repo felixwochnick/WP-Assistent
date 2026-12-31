@@ -14,6 +14,7 @@ export interface Place {
   system: readonly string[];
 }
 
+/** Not in Windows: there these would be folders on the current drive, which every user of the computer may create. */
 export const SYSTEM_FOLDERS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 export interface Agent {

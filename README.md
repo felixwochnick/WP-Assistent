@@ -5,9 +5,9 @@ per SSH und WP-CLI auf deine eigenen Seiten und die deiner Kunden und kümmert s
 Benutzer, Inhalte und Medien. Live-Seiten kann er zuerst nur lesen. Die App läuft auf deinem Rechner, ein Plugin auf der
 Seite ist nicht nötig.
 
-> **Vorabversion** für macOS, Windows und Linux. Alle Versionen `0.x.y` sind Pre-Releases. Getestet ist die App automatisch,
-> mit eigens aufgesetztem WordPress, noch nicht bei einem Hoster. Unter macOS und Windows hat sie noch niemand von Hand
-> benutzt. Nimm sie zuerst für eine Testseite.
+> **Vorabversion** für macOS, Windows und Linux. Alle Versionen `0.x.y` sind Pre-Releases. Die Tests laufen gegen ein eigens
+> aufgesetztes WordPress, noch nicht bei einem Hoster. Unter macOS und Windows gibt es bisher nur automatische
+> Tests, mit einem Testprogramm anstelle des Agenten. Nimm die App zuerst für eine Testseite.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="apps/website/public/fenster/seiten-dark.webp">
@@ -16,8 +16,11 @@ Seite ist nicht nötig.
 
 ## Was du brauchst
 
-- macOS ab 13.5, Windows 10 oder 11 (x64) oder Linux. Unter Linux für Passwörter einen Schlüsselbund (GNOME, KDE) mit
-  `secret-tool` (Debian/Ubuntu: `libsecret-tools`, Arch/Fedora: `libsecret`), sonst ist alles dabei.
+- macOS ab 13.5, Windows 10 oder 11 (x64) oder Linux
+- das Programm `ssh` deines Systems. Fehlt es unter Windows, füge in den Einstellungen unter „Optionale Features“ den
+  „OpenSSH-Client“ hinzu.
+- unter Linux für Passwörter einen Schlüsselbund (GNOME, KDE) mit `secret-tool` (Debian/Ubuntu: `libsecret-tools`,
+  Arch/Fedora: `libsecret`)
 - eine WordPress-Seite mit SSH-Zugang und [WP-CLI](https://wp-cli.org), direkt auf dem Server oder in einem
   Docker-Container
 - einen Agenten: Claude Desktop, Claude Code, ChatGPT und Codex, Cursor, GitHub Copilot, Google Antigravity, Gemini CLI,
@@ -38,15 +41,19 @@ Bei den [Releases](https://github.com/felixwochnick/WP-Assistent/releases) liege
 
 ### Erster Start unter macOS und Windows
 
-Die Pakete sind nicht signiert. Beide Systeme halten die App deshalb beim ersten Mal auf. Prüfe vorher, ob die Datei
-von der Release-Seite dieses Projekts kommt. Ihre Prüfsumme steht dort in `SHA256SUMS`.
+Die Pakete sind nicht signiert. Beide Systeme halten die App deshalb nach jeder neuen Version einmal auf. Prüfe vorher, ob
+die Datei von der Release-Seite dieses Projekts kommt. Ihre Prüfsumme steht dort in `SHA256SUMS`.
 
 - **macOS** meldet: „WP-Assistent“ nicht geöffnet. Klick auf „Fertig“ und öffne **Systemeinstellungen → Datenschutz &
   Sicherheit**. Dort steht unter „Sicherheit“ etwa eine Stunde lang der Knopf **Dennoch öffnen**. Bestätige mit deinem
-  Passwort. Nach jeder neuen Version ist das wieder nötig, ebenso die Erlaubnis für Ordner wie „Bilder“ oder „Downloads“.
+  Passwort. Unter macOS 13 und 14 lautet die Meldung anders, der Weg ist derselbe. Nach einem Update fragt macOS auch wieder
+  nach dem Zugriff auf Ordner wie „Schreibtisch“, „Dokumente“ oder „Downloads“.
 - **Windows** meldet: Der Computer wurde durch Windows geschützt. Klick auf **Weitere Informationen** und dann auf
-  **Trotzdem ausführen**. Ist die „Smart App Control“ eingeschaltet, startet die App gar nicht. Eine Ausnahme für einzelne
-  Programme gibt es dort nicht.
+  **Trotzdem ausführen**. Ist „Smart App Control“ („Intelligente App-Steuerung“) eingeschaltet, startet die App gar nicht.
+  Eine Ausnahme für einzelne Programme gibt es dort nicht.
+
+Für ein Update beendest du unter macOS zuerst die App und die verbundenen Agenten und ersetzt sie dann im Ordner
+„Programme“. Unter Windows startest du das neue Installationsprogramm. Es beendet die App selbst.
 
 Dann in der App:
 
@@ -95,7 +102,8 @@ Gibst du `--live` nicht an, fragt das Programm, ob auf der Seite nichts verloren
 - **Vor jeder Änderung** an einer Live-Seite wird die Datenbank gesichert, auf deinem Rechner. Klappt das nicht, passiert
   nichts. Zurückspielen kannst du sie in der App.
 - **Passwörter** liegen nur im Schlüsselbund deines Systems (macOS: Schlüsselbund, Windows: Anmeldeinformationsverwaltung,
-  Linux: GNOME oder KDE). Agenten, das Protokoll und die Konfiguration sehen sie nie.
+  Linux: GNOME oder KDE). WP-Assistent gibt sie keinem Agenten und schreibt sie weder ins Protokoll noch in die
+  Konfiguration.
 - **Unbekannte Server** werden nie von selbst akzeptiert.
 - **Protokoll:** Jeder Befehl steht darin, mit dem Agenten, auch die abgelehnten.
 
@@ -106,8 +114,8 @@ Gibst du `--live` nicht an, fragt das Programm, ob auf der Seite nichts verloren
 - Lesen heißt nicht, dass nichts Vertrauliches dabei ist: Manche Plugins legen Zugangsdaten in den Einstellungen ab, die
   ein Agent lesen kann.
 - Viele Agenten können auf deinem Rechner selbst Befehle ausführen. Die Bestätigung im Terminal hält sie auf, aber nicht,
-  wenn sie es darauf anlegen, zum Beispiel über die Konfigurationsdatei. Erlaube ihnen Befehle mit `wp-assistant` nicht
-  dauerhaft.
+  wenn sie es darauf anlegen, zum Beispiel über die Konfigurationsdatei. Auch Passwörter im Schlüsselbund kann ein solcher
+  Agent abfragen. Erlaube ihnen Befehle mit `wp-assistant` nicht dauerhaft.
 - Das Protokoll nennt einen Agenten so, wie er sich selbst vorstellt. Prüfen kann WP-Assistent das nicht.
 - Was ein Agent auf der Seite liest, geht an seinen Anbieter. Kläre das, bevor du Seiten mit personenbezogenen Daten
   verbindest.
@@ -122,7 +130,9 @@ Gibst du `--live` nicht an, fragt das Programm, ob auf der Seite nichts verloren
 | Linux | `~/.config/wp-assistant` und `~/.local/share/wp-assistant` |
 
 Entfernst du die App, bleiben diese Ordner, die Passwörter im Schlüsselbund und die Einträge in deinen Agenten. Trenne
-deshalb vorher die Seiten und die Agenten in der App, und schalte unter macOS den Start beim Anmelden aus.
+deshalb vorher die Seiten und die Agenten in der App, und schalte unter macOS und Linux den Start beim Anmelden aus. Das
+Deinstallationsprogramm von Windows bietet „Lösche die Anwendungsdaten“ an. Das betrifft nur Zwischenspeicher des Fensters.
+Den Ordner `.wp-assistant` mit den Sicherungen löschst du selbst.
 
 ## Entwickeln
 

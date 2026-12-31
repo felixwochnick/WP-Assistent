@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { SYSTEM_FOLDERS } from './agents.js';
 
 /** Taken from the environment of the systemd user session; the desktops put their variables there. */
 const FROM_SESSION = ['SSH_AUTH_SOCK', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME'];
@@ -35,8 +36,14 @@ export function locations({ env, platform }: { env: NodeJS.ProcessEnv; platform:
   return set.length ? { env: Object.fromEntries(set) } : {};
 }
 
-/** Adds what is missing; nothing that is set is changed. */
+/** Adds what is missing; nothing that is set is changed, except that PATH gets longer. */
 export function completeEnvironment(env: NodeJS.ProcessEnv, session: Session = thisSession()): void {
+  if (session.platform === 'darwin' && env.PATH) {
+    // An app that is not started in a terminal lacks the folders of Homebrew: npm programs need its "node", and a
+    // ProxyCommand in ~/.ssh/config may be from there.
+    const folders = env.PATH.split(':');
+    env.PATH = [...folders, ...SYSTEM_FOLDERS.filter((d) => !folders.includes(d))].join(':');
+  }
   if (session.platform === 'darwin' && !env.SSH_AUTH_SOCK) {
     try {
       const agent = session.sshAgent().trim();

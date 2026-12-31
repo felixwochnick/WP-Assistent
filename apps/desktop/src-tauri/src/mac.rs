@@ -1,14 +1,24 @@
 //! What only macOS needs: a menu bar with German texts, and a place where the app can stay.
 
 use std::path::Path;
+use std::time::Duration;
 use tauri::menu::{Menu, PredefinedMenuItem, Submenu};
-use tauri::AppHandle;
+use tauri::{AppHandle, Window};
 
 /// Opened in the disk image or in the folder with the downloads, the app runs from a place that is gone when it ends. The
 /// entries in the agents and the start at login would name that place.
 pub fn needs_moving(exe: &Path) -> bool {
     let path = exe.to_string_lossy();
     path.contains("/AppTranslocation/") || path.starts_with("/Volumes/WP-Assistent")
+}
+
+/// In full screen the window has a space of its own, which would stay behind and be black. So it leaves that first.
+pub fn hide_from_full_screen(window: Window) {
+    let _ = window.set_fullscreen(false);
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1200)); // the animation
+        let _ = window.hide();
+    });
 }
 
 /// Copying and pasting with the keyboard works only with these entries.

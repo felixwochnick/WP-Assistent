@@ -201,6 +201,10 @@ pub fn run() {
             // Closing the window keeps the app running: hidden in the tray, or minimized where there is no tray.
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
+                #[cfg(target_os = "macos")]
+                if window.is_fullscreen().unwrap_or(false) {
+                    return mac::hide_from_full_screen(window.clone());
+                }
                 let _ = if window.app_handle().tray_by_id(tray::TRAY_ID).is_some() {
                     window.hide()
                 } else {

@@ -43,11 +43,11 @@ test('nothing that is set is changed, and nothing is needed', (t) => {
   assert.deepEqual(noSystemd, { XDG_RUNTIME_DIR: runtimeRoot });
 });
 
-test('macOS: the SSH agent is found again', () => {
+test('macOS: the SSH agent and the programs of Homebrew are found again', () => {
   const session: Session = { platform: 'darwin', uid, runtimeRoot: '/none', variables: () => assert.fail('not asked'), sshAgent: () => '/private/tmp/agent\n' };
-  const env: NodeJS.ProcessEnv = {};
+  const env: NodeJS.ProcessEnv = { PATH: '/usr/local/bin:/usr/bin' };
   completeEnvironment(env, session);
-  assert.deepEqual(env, { SSH_AUTH_SOCK: '/private/tmp/agent' });
+  assert.deepEqual(env, { PATH: '/usr/local/bin:/usr/bin:/opt/homebrew/bin', SSH_AUTH_SOCK: '/private/tmp/agent' });
   completeEnvironment(env, { ...session, sshAgent }); // set already
   const none = {};
   completeEnvironment(none, { ...session, sshAgent: () => { throw new Error('launchctl'); } });
